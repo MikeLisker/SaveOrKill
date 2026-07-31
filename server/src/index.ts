@@ -7,6 +7,7 @@ import * as fs from 'fs';
 import * as gameManager from './gameManager.js';
 import type { GameConfig, Room } from './types.js';
 import * as deezer from './deezer.js';
+import * as spotify from './spotify.js';
 
 // Función para serializar Room (remover Maps y Sets que no se pueden enviar por socket.io)
 function serializeRoom(room: Room): any {
@@ -312,6 +313,16 @@ io.on('connection', (socket) => {
   });
 
   socket.on('get-top-artists', async (callback) => {
+    try {
+      const artists = await spotify.getTopArtists();
+      if (artists.length > 0) {
+        callback(artists);
+        return;
+      }
+    } catch (error) {
+      console.error('[get-top-artists] Spotify failed, falling back to Deezer:', error);
+    }
+
     const artists = await deezer.getTopArtists();
     callback(artists);
   });
@@ -322,6 +333,16 @@ io.on('connection', (socket) => {
   });
 
   socket.on('search-artists', async ({ query }, callback) => {
+    try {
+      const artists = await spotify.searchArtists(query);
+      if (artists.length > 0) {
+        callback(artists);
+        return;
+      }
+    } catch (error) {
+      console.error('[search-artists] Spotify failed, falling back to Deezer:', error);
+    }
+
     const artists = await deezer.searchArtists(query);
     callback(artists);
   });

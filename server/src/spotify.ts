@@ -3,6 +3,137 @@ import type { Song } from './types.js';
 
 let spotifyToken: string | null = null;
 let tokenExpiry: number = 0;
+const DEEZER_API = 'https://api.deezer.com';
+
+type ArtistCard = {
+  name: string;
+  image: string;
+  popularity: number;
+  followers: number;
+};
+
+type ChartDataSnapshot = {
+  dateKey: string;
+  topArtists: ArtistCard[];
+  popularityMap: Map<string, number>;
+};
+
+const SPOTIFY_CHARTS_PUBLIC_API = 'https://charts-spotify-com-service.spotify.com/public/v0/charts';
+let chartDataCache: ChartDataSnapshot | null = null;
+
+function normalizeArtistName(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function getArtistMatchScore(query: string, artistName: string): number {
+  const normalizedQuery = normalizeArtistName(query);
+  const normalizedArtist = normalizeArtistName(artistName);
+
+  if (!normalizedQuery || !normalizedArtist) return 0;
+  if (normalizedQuery === normalizedArtist) return 1;
+  if (normalizedArtist.startsWith(normalizedQuery)) return 0.95;
+  if (normalizedArtist.includes(` ${normalizedQuery} `)) return 0.9;
+  if (normalizedArtist.includes(normalizedQuery)) return 0.82;
+
+  const queryParts = normalizedQuery.split(/\s+/).filter(Boolean);
+  if (!queryParts.length) return 0;
+
+  const matchedParts = queryParts.filter((part) => normalizedArtist.includes(part));
+  return matchedParts.length / queryParts.length * 0.7;
+}
+
+function getCurrentUtcDateKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function dedupeArtists(artists: ArtistCard[]): ArtistCard[] {
+  const seen = new Set<string>();
+  const unique: ArtistCard[] = [];
+
+  for (const artist of artists) {
+    const normalized = normalizeArtistName(artist.name);
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    unique.push(artist);
+  }
+
+  return unique;
+}
+
+async function fetchSpotifyChartData(): Promise<ChartDataSnapshot> {
+  const response = await axios.get(SPOTIFY_CHARTS_PUBLIC_API, { timeout: 15000 });
+  const chartViews = Array.isArray(response.data?.chartEntryViewResponses)
+    ? response.data.chartEntryViewResponses
+    : [];
+
+  const artistView = chartViews.find((view: any) => view?.displayChart?.chartMetadata?.entityType === 'ARTIST') ?? null;
+  const trackView = chartViews.find((view: any) => view?.displayChart?.chartMetadata?.entityType === 'TRACK') ?? null;
+  const dateKey = artistView?.displayChart?.date
+    ?? trackView?.displayChart?.date
+    ?? getCurrentUtcDateKey();
+
+  const popularityMap = new Map<string, number>();
+  const topArtists: ArtistCard[] = [];
+
+  if (artistView?.entries) {
+    const rankedArtists = artistView.entries
+      .map((entry: any) => ({
+        name: entry?.artistMetadata?.artistName as string | undefined,
+        image: entry?.artistMetadata?.displayImageUri as string | undefined,
+        rank: Number(entry?.chartEntryData?.currentRank ?? 0),
+      }))
+      .filter((artist: { name?: string }) => Boolean(artist.name));
+
+    for (const artist of rankedArtists) {
+      const normalized = normalizeArtistName(artist.name);
+      if (!normalized) continue;
+
+      const chartBoost = Math.max(1, 1000 - artist.rank);
+      popularityMap.set(normalized, Math.max(popularityMap.get(normalized) ?? 0, chartBoost));
+      topArtists.push({
+        name: artist.name,
+        image: artist.image || '',
+        popularity: chartBoost,
+        followers: chartBoost,
+      });
+    }
+  }
+
+  if (trackView?.entries) {
+    for (const entry of trackView.entries) {
+      const rank = Number(entry?.chartEntryData?.currentRank ?? 0);
+      const chartBoost = Math.max(1, 1000 - rank);
+      const artists = Array.isArray(entry?.trackMetadata?.artists) ? entry.trackMetadata.artists : [];
+
+      for (const artist of artists) {
+        const normalized = normalizeArtistName(artist?.name ?? '');
+        if (!normalized) continue;
+        popularityMap.set(normalized, Math.max(popularityMap.get(normalized) ?? 0, chartBoost));
+      }
+    }
+  }
+
+  return {
+    dateKey,
+    topArtists: dedupeArtists(topArtists),
+    popularityMap,
+  };
+}
+
+async function getSpotifyChartData(): Promise<ChartDataSnapshot> {
+  if (chartDataCache) {
+    return chartDataCache;
+  }
+
+  const snapshot = await fetchSpotifyChartData();
+  chartDataCache = snapshot;
+  return snapshot;
+}
+
+async function getDailyTopArtists(limit: number): Promise<ArtistCard[]> {
+  const snapshot = await getSpotifyChartData();
+  return snapshot.topArtists.slice(0, limit);
+}
 
 async function getSpotifyToken(): Promise<string> {
   if (spotifyToken && Date.now() < tokenExpiry) {
@@ -262,15 +393,17 @@ export async function searchByDecade(startYear: number, endYear: number, limit: 
   }
 }
 
-export async function getTopArtists(limit: number = 20): Promise<string[]> {
-  // Retorna los 20 artistas más populares
-  const popularArtists = [
-    'Bruno Mars', 'Bad Bunny', 'The Weeknd', 'Rihanna', 'Taylor Swift',
-    'Justin Bieber', 'Lady Gaga', 'Coldplay', 'Billie Eilish', 'Drake',
-    'J Balvin', 'Ariana Grande', 'Ed Sheeran', 'David Guetta', 'Shakira',
-    'Kendrick Lamar', 'Maroon 5', 'Eminem', 'SZA', 'Calvin Harris'
-  ];
-  return popularArtists.slice(0, limit);
+export async function getTopArtists(limit: number = 20): Promise<Array<{ name: string; image: string }>> {
+  try {
+    const artists = await getDailyTopArtists(limit);
+    return artists.map((artist) => ({
+      name: artist.name,
+      image: artist.image,
+    }));
+  } catch (error) {
+    console.error('Error getting top artists from Spotify charts:', error);
+    return [];
+  }
 }
 
 export async function getTopGenres(limit: number = 20): Promise<string[]> {
@@ -283,19 +416,82 @@ export async function getTopGenres(limit: number = 20): Promise<string[]> {
   return popularGenres.slice(0, limit);
 }
 
-export async function searchArtists(query: string, limit: number = 10): Promise<string[]> {
+export async function searchArtists(query: string, limit: number = 10): Promise<Array<{ name: string; image: string }>> {
   if (!query || query.length < 2) return [];
-  
+
+  const chartData = await getSpotifyChartData().catch(() => null);
+  const popularityMap = chartData?.popularityMap ?? new Map<string, number>();
+  const hasSpotifyCredentials = Boolean(process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET);
+
+  const rankCandidates = (
+    candidates: Array<{ name: string; image: string; popularity: number; followers: number }>
+  ): Array<{ name: string; image: string }> => {
+    const ranked = candidates
+      .map((artist) => ({
+        ...artist,
+        chartBoost: popularityMap.get(normalizeArtistName(artist.name)) ?? 0,
+        score:
+          (getArtistMatchScore(query, artist.name) * 1000)
+          + (popularityMap.get(normalizeArtistName(artist.name)) ?? 0)
+          + Math.max(0, Math.min(artist.popularity, 100)),
+      }))
+      .filter((artist) => artist.score > 0)
+      .sort((left, right) => {
+        if (right.score !== left.score) return right.score - left.score;
+        if (right.popularity !== left.popularity) return right.popularity - left.popularity;
+        if (right.followers !== left.followers) return right.followers - left.followers;
+        return left.name.localeCompare(right.name);
+      })
+      .map(({ name, image }) => ({ name, image }));
+
+    const uniqueByName = new Map<string, { name: string; image: string }>();
+    for (const artist of ranked) {
+      const normalized = normalizeArtistName(artist.name);
+      if (!normalized || uniqueByName.has(normalized)) continue;
+      uniqueByName.set(normalized, artist);
+    }
+
+    return Array.from(uniqueByName.values()).slice(0, limit);
+  };
+
+  if (hasSpotifyCredentials) {
+    try {
+      const token = await getSpotifyToken();
+      const response = await axios.get('https://api.spotify.com/v1/search', {
+        headers: { Authorization: `Bearer ${token}` },
+        params: { q: query, type: 'artist', limit: Math.max(limit * 5, 25), market: 'US' },
+        timeout: 12000,
+      });
+
+      const rankedArtists = rankCandidates((response.data.artists.items as any[]).map((artist) => ({
+          name: artist.name,
+          image: artist.images?.[0]?.url || '',
+          popularity: artist.popularity ?? 0,
+          followers: artist.followers?.total ?? 0,
+        })));
+
+      if (rankedArtists.length > 0) {
+        return rankedArtists;
+      }
+    } catch (error) {
+      console.error('Error searching artists:', error);
+    }
+  }
+
   try {
-    const token = await getSpotifyToken();
-    const response = await axios.get('https://api.spotify.com/v1/search', {
-      headers: { Authorization: `Bearer ${token}` },
-      params: { q: query, type: 'artist', limit },
+    const response = await axios.get(`${DEEZER_API}/search/artist`, {
+      params: { q: query, limit: Math.max(limit * 5, 25) },
+      timeout: 12000,
     });
 
-    return response.data.artists.items.map((artist: any) => artist.name);
-  } catch (error) {
-    console.error('Error searching artists:', error);
+    return rankCandidates((response.data?.data ?? []).map((artist: any) => ({
+      name: artist.name,
+      image: artist.picture_medium || artist.picture || artist.picture_small || '',
+      popularity: artist.nb_fan ?? 0,
+      followers: artist.nb_fan ?? 0,
+    })));
+  } catch (fallbackError) {
+    console.error('Error searching artists fallback:', fallbackError);
     return [];
   }
 }

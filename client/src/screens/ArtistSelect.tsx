@@ -79,10 +79,10 @@ export default function ArtistSelect({ onSelect, onBack }: ArtistSelectProps) {
               {searchQuery.length >= 2 ? `${searchResults.length} resultados` : 'Top 20 artistas populares'}
             </p>
             <div className="artist-grid">
-              {displayArtists.map((artist) => (
+              {displayArtists.map((artist, index) => (
                 <button
                   type="button"
-                  key={artist.name}
+                  key={`${artist.name}-${artist.image || 'no-image'}-${index}`}
                   onClick={() => onSelect(artist.name)}
                   style={{
                     padding: 'clamp(0.6rem, 1.5vw, 1rem) clamp(0.5rem, 1.5vw, 0.8rem)',
