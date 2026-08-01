@@ -1,14 +1,12 @@
 import { useState, useEffect } from 'react';
-import Header from '../components/Header';
-import { Edit2 } from 'lucide-react';
+import { Edit2, Check } from 'lucide-react';
 
 interface EnterNameProps {
   onSubmit: (name: string, avatar: number, isReconnect?: boolean) => void;
-  onBack?: () => void;
   isReconnect?: boolean;
 }
 
-export default function EnterName({ onSubmit, onBack, isReconnect = false }: EnterNameProps) {
+export default function EnterName({ onSubmit, isReconnect = false }: EnterNameProps) {
   const [name, setName] = useState('');
   const [selectedAvatar, setSelectedAvatar] = useState<number>(1);
   const [showAvatarMenu, setShowAvatarMenu] = useState(false);
@@ -22,6 +20,16 @@ export default function EnterName({ onSubmit, onBack, isReconnect = false }: Ent
     setSelectedAvatar(randomAvatar);
   }, []);
 
+  // Cerrar el selector de avatar con Escape
+  useEffect(() => {
+    if (!showAvatarMenu) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowAvatarMenu(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [showAvatarMenu]);
+
   const handleAvatarSelect = (avatarNum: number) => {
     setSelectedAvatar(avatarNum);
     setShowAvatarMenu(false);
@@ -29,27 +37,33 @@ export default function EnterName({ onSubmit, onBack, isReconnect = false }: Ent
 
   return (
     <>
-      <Header onBack={onBack} showBackButton={!!onBack} />
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', flex: 1, width: '100%', padding: '20px' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', flex: 1, width: '100%', padding: 'var(--space-md)' }}>
         <h1>{isReconnect ? '¿Vuelves a la partida?' : '¿Cuál es tu nombre?'}</h1>
         <div style={{ maxWidth: '600px', margin: '0 auto', width: '100%' }}>
-          
+
           {/* Avatar Preview with Change Button */}
-          <div style={{ textAlign: 'center', marginBottom: '2rem', position: 'relative' }}>
-            <div
+          <div style={{ textAlign: 'center', marginBottom: 'var(--space-lg)', position: 'relative' }}>
+            <button
+              type="button"
               onMouseEnter={() => setHoveredOver(true)}
               onMouseLeave={() => setHoveredOver(false)}
+              aria-label={`Cambiar avatar (actualmente el ${selectedAvatar})`}
               style={{
                 position: 'relative',
                 display: 'inline-block',
-                cursor: 'pointer'
+                cursor: 'pointer',
+                padding: 0,
+                border: 'none',
+                background: 'transparent',
+                width: 'auto',
+                minHeight: 0,
               }}
               onClick={() => setShowAvatarMenu(true)}
             >
               <div
                 style={{
-                  width: '140px',
-                  height: '140px',
+                  width: 'clamp(64px, 13vh + 5vw, 150px)',
+                  height: 'clamp(64px, 13vh + 5vw, 150px)',
                   borderRadius: '50%',
                   backgroundColor: '#f5f5f5',
                   display: 'flex',
@@ -84,105 +98,65 @@ export default function EnterName({ onSubmit, onBack, isReconnect = false }: Ent
                 />
               </div>
 
-              {/* Change Icon on Hover */}
-              {hoveredOver && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    bottom: '8px',
-                    right: '8px',
-                    backgroundColor: 'var(--color-principal)',
-                    borderRadius: '50%',
-                    padding: '8px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    boxShadow: '0 2px 8px rgba(128, 22, 199, 0.4)',
-                    animation: 'pulse 1.5s ease-in-out infinite'
-                  }}
-                >
-                  <Edit2 size={20} color="white" />
-                </div>
-              )}
-            </div>
+              {/* Indicador de "editar": SIEMPRE visible.
+                  Antes solo aparecía con :hover, así que en móvil no había
+                  ninguna pista de que el avatar se pudiera cambiar. */}
+              <div
+                style={{
+                  position: 'absolute',
+                  bottom: '4px',
+                  right: '4px',
+                  backgroundColor: 'var(--color-principal)',
+                  borderRadius: '50%',
+                  width: '36px',
+                  height: '36px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  boxShadow: '0 2px 10px rgba(245, 66, 203, 0.5)',
+                  border: '2px solid var(--color-bg)',
+                  transform: hoveredOver ? 'scale(1.12)' : 'scale(1)',
+                  transition: 'transform 0.2s ease',
+                }}
+              >
+                <Edit2 size={18} color="white" />
+              </div>
+            </button>
 
-            {/* "Eres tu!" text */}
-            <p style={{
-              marginTop: '1rem',
-              fontSize: '0.9rem',
-              color: '#888',
-              margin: '1rem 0 0 0'
-            }}>
-              Eres tu!
+            <p style={{ margin: 'var(--space-sm) 0 0', fontSize: '0.9rem' }}>
+              ¡Este eres tú! Toca el avatar para cambiarlo
             </p>
           </div>
 
           {/* Avatar Selection Modal */}
           {showAvatarMenu && (
             <div
-              style={{
-                position: 'fixed',
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                backgroundColor: 'rgba(0, 0, 0, 0.5)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                zIndex: 1000
-              }}
+              className="modal-backdrop"
+              role="presentation"
               onClick={() => setShowAvatarMenu(false)}
             >
               <div
-                style={{
-                  backgroundColor: '#1E1921',
-                  borderRadius: '16px',
-                  padding: '2rem',
-                  maxWidth: '500px',
-                  width: '90vw',
-                  border: '2px solid #646cff',
-                  boxShadow: '0 10px 40px rgba(0, 0, 0, 0.5)'
-                }}
+                className="modal modal--wide"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Elige tu avatar"
                 onClick={(e) => e.stopPropagation()}
               >
-                <h2 style={{ margin: '0 0 1.5rem 0', fontSize: '1.2rem', textAlign: 'center' }}>
-                  Elige tu Avatar
-                </h2>
+                <h2 className="modal__title">Elige tu Avatar</h2>
 
-                <div style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(4, 1fr)',
-                  gap: '12px'
-                }}>
+                <div className="avatar-grid">
                   {Array.from({ length: avatarCount }, (_, i) => i + 1).map((avatarNum) => (
-                    <div
+                    <button
+                      type="button"
                       key={avatarNum}
                       onClick={() => handleAvatarSelect(avatarNum)}
-                      style={{
-                        cursor: 'pointer',
-                        borderRadius: '12px',
-                        border: selectedAvatar === avatarNum ? '3px solid var(--color-principal)' : '2px solid rgba(255,255,255,0.2)',
-                        overflow: 'hidden',
-                        aspectRatio: '1',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        transition: 'all 0.2s ease',
-                        transform: selectedAvatar === avatarNum ? 'scale(1.1)' : 'scale(1)',
-                        backgroundColor: '#333',
-                        boxShadow: selectedAvatar === avatarNum ? `0 0 15px rgba(128, 22, 199, 0.5)` : 'none',
-                        position: 'relative'
-                      }}
+                      aria-label={`Avatar ${avatarNum}`}
+                      aria-pressed={selectedAvatar === avatarNum}
+                      className={`avatar-option ${selectedAvatar === avatarNum ? 'is-selected' : ''}`}
                     >
                       <img
                         src={`/Avatares/${avatarNum}.png`}
                         alt={`Avatar ${avatarNum}`}
-                        style={{
-                          width: '100%',
-                          height: '100%',
-                          objectFit: 'cover'
-                        }}
                         onError={(e) => {
                           (e.target as HTMLImageElement).style.display = 'none';
                           const parent = (e.target as HTMLImageElement).parentElement;
@@ -198,44 +172,45 @@ export default function EnterName({ onSubmit, onBack, isReconnect = false }: Ent
                           }
                         }}
                       />
-                    </div>
+                      {selectedAvatar === avatarNum && (
+                        <span className="avatar-option__check" aria-hidden="true">
+                          <Check size={14} strokeWidth={3} />
+                        </span>
+                      )}
+                    </button>
                   ))}
                 </div>
               </div>
             </div>
           )}
 
-          {/* Name Input */}
-          <input
-            type="text"
-            placeholder="Tu nombre"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={20}
-            autoFocus
-            style={{ marginBottom: '2.5rem' }}
-          />
-          
-          {/* Submit Button */}
-          <button
-            type="button"
-            className="primary"
-            onClick={() => onSubmit(name, selectedAvatar, isReconnect)}
-            disabled={name.trim().length === 0}
+          {/* Un <form> para que Enter envíe: antes había que apuntar al botón */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (name.trim().length > 0) onSubmit(name, selectedAvatar, isReconnect);
+            }}
           >
-            {isReconnect ? 'Reconectar' : 'Continuar'}
-          </button>
+            <input
+              type="text"
+              placeholder="Tu nombre"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={20}
+              autoFocus
+              aria-label="Tu nombre"
+              enterKeyHint="go"
+              style={{ marginBottom: 'var(--space-lg)' }}
+            />
 
-          <style>{`
-            @keyframes pulse {
-              0%, 100% {
-                transform: scale(1);
-              }
-              50% {
-                transform: scale(1.1);
-              }
-            }
-          `}</style>
+            <button
+              type="submit"
+              className="btn btn--primary btn--lg btn--block"
+              disabled={name.trim().length === 0}
+            >
+              {isReconnect ? 'Reconectar' : 'Continuar'}
+            </button>
+          </form>
         </div>
       </div>
     </>

@@ -1,5 +1,4 @@
 import type { Room } from '../types';
-import Header from '../components/Header';
 import { Users, Copy, Crown, Play, Loader, Wand2 } from 'lucide-react';
 import { socket } from '../socket';
 import React from 'react';
@@ -8,10 +7,9 @@ interface LobbyProps {
   room: Room;
   isHost: boolean;
   onStartGame: () => void;
-  onBack?: () => void;
 }
 
-export default function Lobby({ room, isHost, onStartGame, onBack }: LobbyProps) {
+export default function Lobby({ room, isHost, onStartGame }: LobbyProps) {
   const [copied, setCopied] = React.useState(false);
   const [transferringHost, setTransferringHost] = React.useState(false);
 
@@ -29,22 +27,19 @@ export default function Lobby({ room, isHost, onStartGame, onBack }: LobbyProps)
 
   return (
     <div className="screen-container">
-      <Header onBack={onBack} showBackButton={!!onBack} />
-      
       <div style={{ width: '100%', marginBottom: 'clamp(0.6rem, 0.8vw, 0.8rem)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 'clamp(0.8rem, 1.2vw, 1rem)' }}>
-          <h2 style={{ fontSize: 'clamp(1.5rem, 4vw, 2rem)', margin: 0, display: 'flex', alignItems: 'center', gap: 'clamp(10px, 2vw, 15px)' }}>
-            <Users size={28} color="var(--color-principal)" /> JUGADORES <span style={{ opacity: 0.5, fontSize: 'clamp(1.2rem, 3vw, 1.5rem)' }}>({room.players.length})</span>
+          <h2 style={{ fontSize: 'clamp(1.1rem, 3.2vh + 0.8vw, 2rem)', margin: 0, display: 'flex', alignItems: 'center', gap: 'clamp(8px, 1.6vh + 1vw, 15px)' }}>
+            <Users size={28} color="var(--color-principal)" /> JUGADORES <span style={{ opacity: 0.5, fontSize: 'clamp(0.95rem, 2.4vh + 0.6vw, 1.5rem)' }}>({room.players.length})</span>
           </h2>
         </div>
 
-        <div className="players-grid" style={{ 
-          display: 'grid', 
-          gridTemplateColumns: 'repeat(4, 1fr)', 
-          gap: '1rem',
-          marginBottom: 'clamp(0.8rem, 1.2vw, 1rem)',
+        <div className="players-grid" style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(4, 1fr)',
+          gap: 'var(--space-sm)',
           maxWidth: '100%',
-          margin: '0 auto clamp(0.8rem, 1.2vw, 1rem)'
+          margin: '0 auto var(--space-sm)'
         }}>
           {room.players.map((player) => (
             <div 
@@ -74,8 +69,8 @@ export default function Lobby({ room, isHost, onStartGame, onBack }: LobbyProps)
                   <Crown size={16} color="#FFD700" fill="#FFD700" />
                 </div>
               )}
-              <div style={{ 
-                width: 'clamp(50px, 12vw, 80px)', height: 'clamp(50px, 12vw, 80px)', 
+              <div style={{
+                width: 'clamp(38px, 8vh + 2vw, 90px)', height: 'clamp(38px, 8vh + 2vw, 90px)',
                 background: player.isHost ? 'var(--color-principal)' : 'rgba(128, 22, 199, 0.2)',
                 borderRadius: '50%',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -115,25 +110,25 @@ export default function Lobby({ room, isHost, onStartGame, onBack }: LobbyProps)
         </div>
       </div>
 
-      <div className="card" style={{ alignItems: 'center', textAlign: 'center', marginBottom: 'clamp(1rem, 1.5vw, 1.5rem)', background: 'transparent', border: 'none', boxShadow: 'none' }}>
+      <div className="card" style={{ alignItems: 'center', textAlign: 'center', marginBottom: 'var(--space-md)', padding: 'var(--space-sm)', background: 'transparent', border: 'none', boxShadow: 'none' }}>
         <p className="text-small" style={{ marginBottom: 'clamp(0.3rem, 1vw, 0.5rem)', fontSize: 'clamp(0.7rem, 1.5vw, 0.9rem)', opacity: 0.7 }}>SALA DE JUEGO</p>
-        <h1 style={{ marginBottom: 'clamp(1rem, 2vw, 1.5rem)', fontSize: 'clamp(1.8rem, 5vw, 2.5rem)', letterSpacing: 'clamp(4px, 1vw, 6px)' }}>
+        <h1 style={{ marginBottom: 'var(--space-md)', fontSize: 'clamp(1.3rem, 4vh + 1vw, 2.5rem)', letterSpacing: 'clamp(2px, 1vw, 6px)' }}>
           {room.id}
         </h1>
         
-        <button 
+        <button
           type="button"
-          onClick={copyRoomLink} 
-          className="secondary" 
-          style={{ width: 'auto', padding: 'clamp(0.6rem, 1vw, 0.8rem) clamp(1rem, 2vw, 1.5rem)', fontSize: 'clamp(0.7rem, 1.5vw, 0.9rem)', background: copied ? 'rgba(139, 255, 98, 0.2)' : 'transparent', transition: 'all 0.3s' }}
+          onClick={copyRoomLink}
+          className={`btn ${copied ? 'btn--save' : 'btn--secondary'} btn--sm`}
+          style={{ width: 'auto' }}
         >
           <Copy size={16} /> {copied ? '¡Copiado!' : 'Copiar Enlace'}
         </button>
       </div>
 
-      <div style={{ marginTop: 'clamp(0.8rem, 1vw, 1.2rem)' }}>
+      <div style={{ marginTop: 'var(--space-sm)' }}>
         {isHost ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'clamp(0.8rem, 1vw, 1rem)' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-sm)' }}>
             {transferringHost && (
               <div style={{ 
                 background: 'rgba(255, 215, 0, 0.1)', 
@@ -146,26 +141,21 @@ export default function Lobby({ room, isHost, onStartGame, onBack }: LobbyProps)
                 Haz clic en un jugador para transferirle el anfitrión
               </div>
             )}
+            {/* Acción principal: solo una por pantalla, en rosa */}
             <button
               type="button"
-              className="primary"
+              className="btn btn--primary btn--lg btn--block"
               onClick={onStartGame}
               disabled={room.players.length < 1}
-              style={{ width: '100%', padding: 'clamp(1rem, 2vw, 1.5rem)', fontSize: 'clamp(0.8rem, 2vw, 1rem)' }}
             >
               <Play size={24} fill="currentColor" /> CONFIGURAR PARTIDA
             </button>
+            {/* Acción secundaria: contorno neutro, no compite con la anterior */}
             <button
               type="button"
-              className="primary"
+              className="btn btn--secondary btn--block"
               onClick={() => setTransferringHost(!transferringHost)}
-              style={{ 
-                width: '100%', 
-                padding: 'clamp(0.6rem, 1.2vw, 0.9rem)', 
-                fontSize: 'clamp(0.7rem, 1.5vw, 0.85rem)',
-                background: transferringHost ? 'rgba(255, 215, 0, 0.2)' : undefined,
-                borderColor: transferringHost ? 'rgba(255, 215, 0, 0.5)' : undefined
-              }}
+              aria-pressed={transferringHost}
             >
               <Wand2 size={20} /> {transferringHost ? 'CANCELAR' : 'CEDER ANFITRIÓN'}
             </button>

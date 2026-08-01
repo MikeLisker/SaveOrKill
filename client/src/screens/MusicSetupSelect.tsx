@@ -1,14 +1,12 @@
 import { useState } from 'react';
 import type { MusicSelectionType } from '../types';
-import Header from '../components/Header';
 import { Music, Mic, Calendar, Clock, Swords } from 'lucide-react';
 
 interface MusicSetupSelectProps {
   onSelectType: (type: MusicSelectionType, songsPerRound?: number, totalRounds?: number, yearRange?: {start: number; end: number}, decadeRange?: {start: number; end: number}) => void;
-  onBack?: () => void;
 }
 
-export default function MusicSetupSelect({ onSelectType, onBack }: MusicSetupSelectProps) {
+export default function MusicSetupSelect({ onSelectType }: MusicSetupSelectProps) {
   const [selectedType, setSelectedType] = useState<MusicSelectionType | null>(null);
   const [songCount, setSongCount] = useState(3);
   const [totalRounds, setTotalRounds] = useState(10);
@@ -97,50 +95,25 @@ export default function MusicSetupSelect({ onSelectType, onBack }: MusicSetupSel
 
   return (
     <div className="screen-container">
-      <Header onBack={onBack} showBackButton={!!onBack} />
-      
-      <h1 style={{ fontSize: '3.5rem', marginBottom: '1rem' }}>CONFIGURACIÓN DE MÚSICA</h1>
-      
+      {/* Título más pequeño que el h1 por defecto: es una pantalla de
+          configuración con muchas secciones apiladas, no una portada — el
+          tamaño "hero" normal dejaba poco margen para que todo cupiera
+          sin scroll en pantallas con menos alto disponible. */}
+      <h1 style={{ fontSize: 'clamp(1.3rem, 4vh + 1vw, 2.6rem)' }}>CONFIGURACIÓN DE MÚSICA</h1>
+
       {/* Sección 1: Selección de tipo */}
-      <div style={{ marginBottom: '2rem', width: '100%' }}>
-        <h2 style={{ fontSize: '1.3rem', marginBottom: '1rem' }}>Tipo de Selección</h2>
+      <div style={{ marginBottom: 'var(--space-md)', width: '100%' }}>
+        <h2 style={{ fontSize: 'clamp(0.8rem, 2.4vh + 0.5vw, 1.3rem)', marginBottom: 'var(--space-sm)' }}>Tipo de Selección</h2>
         <div className="grid" style={{ maxWidth: '100%', margin: '0 auto' }}>
           {typeOptions.map((opt) => (
-            <button 
+            <button
               type="button"
-              key={opt.type} 
+              key={opt.type}
+              className="btn btn--tile"
+              aria-pressed={selectedType === opt.type}
               onClick={() => setSelectedType(opt.type)}
-              style={{ 
-                padding: '1rem',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: '0.5rem',
-                background: selectedType === opt.type ? 'rgba(128, 22, 199, 0.3)' : 'rgba(128, 22, 199, 0.1)',
-                border: selectedType === opt.type ? '2px solid var(--color-principal)' : '2px solid rgba(128, 22, 199, 0.2)',
-                borderRadius: '12px',
-                color: 'white',
-                cursor: 'pointer',
-                transition: 'all 0.3s',
-                minHeight: '100px',
-                justifyContent: 'center',
-                fontSize: '0.7rem',
-                fontWeight: 600,
-              }}
-              onMouseEnter={(e) => {
-                if (selectedType !== opt.type) {
-                  (e.currentTarget as HTMLButtonElement).style.borderColor = 'rgba(128, 22, 199, 0.5)';
-                  (e.currentTarget as HTMLButtonElement).style.background = 'rgba(128, 22, 199, 0.15)';
-                }
-                (e.currentTarget as HTMLButtonElement).style.transform = 'translateY(-3px)';
-              }}
-              onMouseLeave={(e) => {
-                (e.currentTarget as HTMLButtonElement).style.borderColor = selectedType === opt.type ? 'var(--color-principal)' : 'rgba(128, 22, 199, 0.2)';
-                (e.currentTarget as HTMLButtonElement).style.background = selectedType === opt.type ? 'rgba(128, 22, 199, 0.3)' : 'rgba(128, 22, 199, 0.1)';
-                (e.currentTarget as HTMLButtonElement).style.transform = 'translateY(0)';
-              }}
             >
-              <span style={{ color: 'var(--color-principal)', fontSize: '1.3rem' }}>{opt.icon}</span>
+              <span className="btn__icon">{opt.icon}</span>
               {opt.label}
             </button>
           ))}
@@ -155,19 +128,19 @@ export default function MusicSetupSelect({ onSelectType, onBack }: MusicSetupSel
             <div className="config-grid-2">
               {/* Deslizador 1: Años (IZQUIERDA) */}
               <div>
-                <h2 style={{ fontSize: '1.3rem', marginBottom: '1.5rem', textAlign: 'center' }}>SELECCIONA AÑOS</h2>
+                <h2 style={{ fontSize: 'clamp(0.8rem, 2.4vh + 0.5vw, 1.3rem)', marginBottom: 'clamp(0.4rem, 1.8vh + 0.5vw, 1.5rem)', textAlign: 'center' }}>SELECCIONA AÑOS</h2>
                 
                 {/* Display años - mismo layout que canciones */}
-                <div style={{ textAlign: 'center', marginBottom: '1.5rem', minHeight: '80px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                  <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', alignItems: 'baseline', marginBottom: '0.3rem' }}>
-                    <div style={{ fontSize: '3.5rem', fontWeight: 'bold', color: 'var(--color-principal)' }}>{startYear}</div>
-                    <div style={{ fontSize: '1.5rem', color: 'rgba(255,255,255,0.5)' }}>-</div>
-                    <div style={{ fontSize: '3.5rem', fontWeight: 'bold', color: 'var(--color-eliminate)' }}>{endYear}</div>
+                <div style={{ textAlign: 'center', marginBottom: 'clamp(0.4rem, 1.8vh + 0.5vw, 1.5rem)', minHeight: 'clamp(34px, 9vh, 72px)', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                  <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', alignItems: 'baseline', marginBottom: 'clamp(0.05rem, 0.6vh, 0.3rem)' }}>
+                    <div style={{ fontSize: 'clamp(1.4rem, 3vh + 0.8vw, 3.5rem)', fontWeight: 'bold', color: 'var(--color-principal)' }}>{startYear}</div>
+                    <div style={{ fontSize: 'clamp(1rem, 2.4vh, 1.5rem)', color: 'rgba(255,255,255,0.5)' }}>-</div>
+                    <div style={{ fontSize: 'clamp(1.4rem, 3vh + 0.8vw, 3.5rem)', fontWeight: 'bold', color: 'var(--color-eliminate)' }}>{endYear}</div>
                   </div>
-                  <p style={{ opacity: 0.8, fontSize: '0.95rem', margin: 0 }}>años seleccionados</p>
+                  <p style={{ opacity: 0.8, fontSize: 'clamp(0.7rem, 1.8vh, 0.95rem)', margin: 0 }}>años seleccionados</p>
                 </div>
 
-                <div style={{ position: 'relative', height: '60px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1.5rem' }}>
+                <div style={{ position: 'relative', height: 'clamp(32px, 8vh, 60px)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 'clamp(0.4rem, 1.8vh + 0.5vw, 1.5rem)' }}>
                   
                   {/* Visual Range Bar Background */}
                   <div style={{
@@ -237,15 +210,15 @@ export default function MusicSetupSelect({ onSelectType, onBack }: MusicSetupSel
 
               {/* Deslizador 2: Canciones (DERECHA) */}
               <div>
-                <h2 style={{ fontSize: '1.3rem', marginBottom: '1.5rem', textAlign: 'center' }}>¿Cuántas Canciones?</h2>
-                <div style={{ textAlign: 'center', marginBottom: '1.5rem', minHeight: '80px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                  <div style={{ fontSize: '3.5rem', fontWeight: 'bold', color: 'var(--color-principal)', marginBottom: '0.3rem' }}>
+                <h2 style={{ fontSize: 'clamp(0.8rem, 2.4vh + 0.5vw, 1.3rem)', marginBottom: 'clamp(0.4rem, 1.8vh + 0.5vw, 1.5rem)', textAlign: 'center' }}>¿Cuántas Canciones?</h2>
+                <div style={{ textAlign: 'center', marginBottom: 'clamp(0.4rem, 1.8vh + 0.5vw, 1.5rem)', minHeight: 'clamp(34px, 9vh, 72px)', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                  <div style={{ fontSize: 'clamp(1.4rem, 3vh + 0.8vw, 3.5rem)', fontWeight: 'bold', color: 'var(--color-principal)', marginBottom: 'clamp(0.05rem, 0.6vh, 0.3rem)' }}>
                     {songCount}
                   </div>
-                  <p style={{ opacity: 0.8, fontSize: '0.95rem', margin: 0 }}>canciones por ronda</p>
+                  <p style={{ opacity: 0.8, fontSize: 'clamp(0.7rem, 1.8vh, 0.95rem)', margin: 0 }}>canciones por ronda</p>
                 </div>
 
-                <div style={{ position: 'relative', height: '60px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1.5rem' }}>
+                <div style={{ position: 'relative', height: 'clamp(32px, 8vh, 60px)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 'clamp(0.4rem, 1.8vh + 0.5vw, 1.5rem)' }}>
                   {/* Background Bar */}
                   <div style={{
                     position: 'absolute',
@@ -316,19 +289,19 @@ export default function MusicSetupSelect({ onSelectType, onBack }: MusicSetupSel
             <div className="config-grid-2">
               {/* Deslizador 1: Décadas (IZQUIERDA) */}
               <div>
-                <h2 style={{ fontSize: '1.3rem', marginBottom: '1.5rem', textAlign: 'center' }}>SELECCIONA DÉCADAS</h2>
+                <h2 style={{ fontSize: 'clamp(0.8rem, 2.4vh + 0.5vw, 1.3rem)', marginBottom: 'clamp(0.4rem, 1.8vh + 0.5vw, 1.5rem)', textAlign: 'center' }}>SELECCIONA DÉCADAS</h2>
                 
                 {/* Display décadas - mismo layout que canciones */}
-                <div style={{ textAlign: 'center', marginBottom: '1.5rem', minHeight: '80px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                  <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', alignItems: 'baseline', marginBottom: '0.3rem' }}>
-                    <div style={{ fontSize: '3.5rem', fontWeight: 'bold', color: 'var(--color-principal)' }}>{String(startDecade).slice(-2)}s</div>
-                    <div style={{ fontSize: '1.5rem', color: 'rgba(255,255,255,0.5)' }}>-</div>
-                    <div style={{ fontSize: '3.5rem', fontWeight: 'bold', color: 'var(--color-eliminate)' }}>{String(endDecade).slice(-2)}s</div>
+                <div style={{ textAlign: 'center', marginBottom: 'clamp(0.4rem, 1.8vh + 0.5vw, 1.5rem)', minHeight: 'clamp(34px, 9vh, 72px)', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                  <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', alignItems: 'baseline', marginBottom: 'clamp(0.05rem, 0.6vh, 0.3rem)' }}>
+                    <div style={{ fontSize: 'clamp(1.4rem, 3vh + 0.8vw, 3.5rem)', fontWeight: 'bold', color: 'var(--color-principal)' }}>{String(startDecade).slice(-2)}s</div>
+                    <div style={{ fontSize: 'clamp(1rem, 2.4vh, 1.5rem)', color: 'rgba(255,255,255,0.5)' }}>-</div>
+                    <div style={{ fontSize: 'clamp(1.4rem, 3vh + 0.8vw, 3.5rem)', fontWeight: 'bold', color: 'var(--color-eliminate)' }}>{String(endDecade).slice(-2)}s</div>
                   </div>
-                  <p style={{ opacity: 0.8, fontSize: '0.95rem', margin: 0 }}>décadas seleccionadas</p>
+                  <p style={{ opacity: 0.8, fontSize: 'clamp(0.7rem, 1.8vh, 0.95rem)', margin: 0 }}>décadas seleccionadas</p>
                 </div>
 
-                <div style={{ position: 'relative', height: '60px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1.5rem' }}>
+                <div style={{ position: 'relative', height: 'clamp(32px, 8vh, 60px)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 'clamp(0.4rem, 1.8vh + 0.5vw, 1.5rem)' }}>
                   
                   {/* Visual Range Bar Background */}
                   <div style={{
@@ -400,15 +373,15 @@ export default function MusicSetupSelect({ onSelectType, onBack }: MusicSetupSel
 
               {/* Deslizador 2: Canciones (DERECHA) */}
               <div>
-                <h2 style={{ fontSize: '1.3rem', marginBottom: '1.5rem', textAlign: 'center' }}>¿Cuántas Canciones?</h2>
-                <div style={{ textAlign: 'center', marginBottom: '1.5rem', minHeight: '80px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                  <div style={{ fontSize: '3.5rem', fontWeight: 'bold', color: 'var(--color-principal)', marginBottom: '0.3rem' }}>
+                <h2 style={{ fontSize: 'clamp(0.8rem, 2.4vh + 0.5vw, 1.3rem)', marginBottom: 'clamp(0.4rem, 1.8vh + 0.5vw, 1.5rem)', textAlign: 'center' }}>¿Cuántas Canciones?</h2>
+                <div style={{ textAlign: 'center', marginBottom: 'clamp(0.4rem, 1.8vh + 0.5vw, 1.5rem)', minHeight: 'clamp(34px, 9vh, 72px)', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                  <div style={{ fontSize: 'clamp(1.4rem, 3vh + 0.8vw, 3.5rem)', fontWeight: 'bold', color: 'var(--color-principal)', marginBottom: 'clamp(0.05rem, 0.6vh, 0.3rem)' }}>
                     {songCount}
                   </div>
-                  <p style={{ opacity: 0.8, fontSize: '0.95rem', margin: 0 }}>canciones por ronda</p>
+                  <p style={{ opacity: 0.8, fontSize: 'clamp(0.7rem, 1.8vh, 0.95rem)', margin: 0 }}>canciones por ronda</p>
                 </div>
 
-                <div style={{ position: 'relative', height: '60px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1.5rem' }}>
+                <div style={{ position: 'relative', height: 'clamp(32px, 8vh, 60px)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 'clamp(0.4rem, 1.8vh + 0.5vw, 1.5rem)' }}>
                   {/* Background Bar */}
                   <div style={{
                     position: 'absolute',
@@ -477,19 +450,19 @@ export default function MusicSetupSelect({ onSelectType, onBack }: MusicSetupSel
         {(selectedType === 'genre' || selectedType === 'artist' || selectedType === 'versus') && (
           <>
             {/* Grid para dos deslizadores lado a lado - Rondas a la IZQUIERDA, Canciones a la DERECHA */}
-            <div style={{ display: 'grid', gridTemplateColumns: selectedType === 'versus' ? '1fr' : '1fr 1fr', gap: '3rem', marginBottom: '1.5rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: selectedType === 'versus' ? '1fr' : '1fr 1fr', gap: 'var(--space-xl)', marginBottom: 'clamp(0.4rem, 1.8vh + 0.5vw, 1.5rem)' }}>
               
               {/* Deslizador 1: Rondas (IZQUIERDA) */}
               <div style={{ maxWidth: selectedType === 'versus' ? '400px' : undefined, margin: selectedType === 'versus' ? '0 auto' : undefined, width: '100%' }}>
-                <h2 style={{ fontSize: '1.3rem', marginBottom: '1.5rem', textAlign: 'center' }}>¿Cuántas Rondas?</h2>
-                <div style={{ textAlign: 'center', marginBottom: '1.5rem', minHeight: '80px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                  <div style={{ fontSize: '3.5rem', fontWeight: 'bold', color: 'var(--color-principal)', marginBottom: '0.3rem' }}>
+                <h2 style={{ fontSize: 'clamp(0.8rem, 2.4vh + 0.5vw, 1.3rem)', marginBottom: 'clamp(0.4rem, 1.8vh + 0.5vw, 1.5rem)', textAlign: 'center' }}>¿Cuántas Rondas?</h2>
+                <div style={{ textAlign: 'center', marginBottom: 'clamp(0.4rem, 1.8vh + 0.5vw, 1.5rem)', minHeight: 'clamp(34px, 9vh, 72px)', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                  <div style={{ fontSize: 'clamp(1.4rem, 3vh + 0.8vw, 3.5rem)', fontWeight: 'bold', color: 'var(--color-principal)', marginBottom: 'clamp(0.05rem, 0.6vh, 0.3rem)' }}>
                     {totalRounds}
                   </div>
-                  <p style={{ opacity: 0.8, fontSize: '0.95rem', margin: 0 }}>rondas</p>
+                  <p style={{ opacity: 0.8, fontSize: 'clamp(0.7rem, 1.8vh, 0.95rem)', margin: 0 }}>rondas</p>
                 </div>
 
-                <div style={{ position: 'relative', height: '60px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1.5rem' }}>
+                <div style={{ position: 'relative', height: 'clamp(32px, 8vh, 60px)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 'clamp(0.4rem, 1.8vh + 0.5vw, 1.5rem)' }}>
                   {/* Background Bar */}
                   <div style={{
                     position: 'absolute',
@@ -538,15 +511,15 @@ export default function MusicSetupSelect({ onSelectType, onBack }: MusicSetupSel
               {/* Deslizador 2: Canciones (DERECHA) - Solo visible si no es VERSUS */}
               {selectedType !== 'versus' && (
               <div>
-                <h2 style={{ fontSize: '1.3rem', marginBottom: '1.5rem', textAlign: 'center' }}>¿Cuántas Canciones?</h2>
-                <div style={{ textAlign: 'center', marginBottom: '1.5rem', minHeight: '80px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                  <div style={{ fontSize: '3.5rem', fontWeight: 'bold', color: 'var(--color-principal)', marginBottom: '0.3rem' }}>
+                <h2 style={{ fontSize: 'clamp(0.8rem, 2.4vh + 0.5vw, 1.3rem)', marginBottom: 'clamp(0.4rem, 1.8vh + 0.5vw, 1.5rem)', textAlign: 'center' }}>¿Cuántas Canciones?</h2>
+                <div style={{ textAlign: 'center', marginBottom: 'clamp(0.4rem, 1.8vh + 0.5vw, 1.5rem)', minHeight: 'clamp(34px, 9vh, 72px)', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                  <div style={{ fontSize: 'clamp(1.4rem, 3vh + 0.8vw, 3.5rem)', fontWeight: 'bold', color: 'var(--color-principal)', marginBottom: 'clamp(0.05rem, 0.6vh, 0.3rem)' }}>
                     {songCount}
                   </div>
-                  <p style={{ opacity: 0.8, fontSize: '0.95rem', margin: 0 }}>canciones por ronda</p>
+                  <p style={{ opacity: 0.8, fontSize: 'clamp(0.7rem, 1.8vh, 0.95rem)', margin: 0 }}>canciones por ronda</p>
                 </div>
 
-                <div style={{ position: 'relative', height: '60px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1.5rem' }}>
+                <div style={{ position: 'relative', height: 'clamp(32px, 8vh, 60px)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 'clamp(0.4rem, 1.8vh + 0.5vw, 1.5rem)' }}>
                   {/* Background Bar */}
                   <div style={{
                     position: 'absolute',
@@ -613,12 +586,12 @@ export default function MusicSetupSelect({ onSelectType, onBack }: MusicSetupSel
           </>
         )}
 
-        <button 
+        <button
           type="button"
-          className="primary"
+          className="btn btn--primary btn--lg btn--block"
           onClick={handleConfirm}
           disabled={!selectedType}
-          style={{ fontSize: '1rem', padding: '0.9rem 2rem', width: '100%', marginTop: '2rem' }}
+          style={{ marginTop: 'var(--space-sm)' }}
         >
           Confirmar
         </button>

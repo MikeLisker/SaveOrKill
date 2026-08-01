@@ -1,10 +1,16 @@
 import { useEffect, useState } from 'react';
+import { Hourglass } from 'lucide-react';
 
 interface WaitingForRoundProps {
   roundNumber: number;
   totalRounds: number;
 }
 
+/**
+ * Nota: esta pantalla usaba clases de Tailwind, que este proyecto no tiene
+ * instalado — se renderizaba completamente sin estilos. Reescrita con el
+ * sistema de estilos real de la app.
+ */
 export default function WaitingForRound({ roundNumber, totalRounds }: WaitingForRoundProps) {
   const [dots, setDots] = useState('');
 
@@ -16,40 +22,54 @@ export default function WaitingForRound({ roundNumber, totalRounds }: WaitingFor
   }, []);
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-purple-900 via-purple-800 to-purple-900 flex items-center justify-center p-4">
-      <div className="text-center">
-        {/* Título */}
-        <h1 className="text-4xl md:text-5xl font-bold text-white mb-4">
-          Espera un Momento
-        </h1>
+    <div className="screen-container">
 
-        {/* Descripción */}
-        <p className="text-xl md:text-2xl text-purple-200 mb-8">
-          Te reconectaste durante esta ronda
+      <div className="icon-hero">
+        <Hourglass size={64} />
+      </div>
+
+      <h1>Espera un Momento</h1>
+      <p>Te reconectaste durante esta ronda</p>
+
+      <div className="card" style={{ alignItems: 'center', textAlign: 'center' }}>
+        <div style={{ fontSize: 'clamp(1rem, 3vw, 1.25rem)', fontWeight: 600 }}>
+          Esperando a la siguiente ronda{dots}
+        </div>
+
+        <div style={{
+          display: 'inline-flex',
+          alignSelf: 'center',
+          padding: 'var(--space-2xs) var(--space-md)',
+          borderRadius: 'var(--radius-pill)',
+          background: 'rgba(128, 22, 199, 0.18)',
+          border: '1px solid var(--color-principal)',
+          fontFamily: 'var(--font-bold)',
+          fontWeight: 700,
+          fontSize: 'clamp(0.8rem, 2vw, 0.95rem)',
+        }}>
+          Ronda {roundNumber} de {totalRounds}
+        </div>
+
+        <p style={{ margin: 0, fontSize: 'clamp(0.78rem, 2vw, 0.9rem)' }}>
+          Los otros jugadores están votando. Entrarás automáticamente en la siguiente ronda.
         </p>
+      </div>
 
-        {/* Mensaje de espera */}
-        <div className="bg-purple-800 bg-opacity-50 rounded-lg p-8 mb-12 max-w-md mx-auto border-2 border-purple-400">
-          <p className="text-lg text-white mb-2">
-            Esperando a la siguiente ronda{dots}
-          </p>
-          <p className="text-purple-200">
-            Ronda {roundNumber} de {totalRounds}
-          </p>
-        </div>
-
-        {/* Información adicional */}
-        <div className="text-purple-300">
-          <p className="mb-2">Los otros jugadores están votando</p>
-          <p>Pronto podrás jugar en la siguiente ronda</p>
-        </div>
-
-        {/* Animación */}
-        <div className="mt-12 flex justify-center gap-2">
-          <div className="w-3 h-3 bg-purple-400 rounded-full animate-bounce" style={{ animationDelay: '0s' }}></div>
-          <div className="w-3 h-3 bg-purple-400 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
-          <div className="w-3 h-3 bg-purple-400 rounded-full animate-bounce" style={{ animationDelay: '0.4s' }}></div>
-        </div>
+      {/* Puntos de carga */}
+      <div style={{ display: 'flex', justifyContent: 'center', gap: 'var(--space-xs)', marginTop: 'var(--space-lg)' }}>
+        {[0, 0.2, 0.4].map((delay) => (
+          <span
+            key={delay}
+            style={{
+              width: 10,
+              height: 10,
+              borderRadius: '50%',
+              background: 'var(--color-principal)',
+              animation: 'pulse 1.2s ease-in-out infinite',
+              animationDelay: `${delay}s`,
+            }}
+          />
+        ))}
       </div>
     </div>
   );

@@ -1,277 +1,668 @@
-﻿:root {
+/* ==========================================================================
+   SAVE IT / KILL IT — Hoja de estilos
+   --------------------------------------------------------------------------
+   Organización:
+     1. Tokens
+     2. Reset y base
+     3. Tipografía
+     4. Layout (root, contenedores, header)
+     5. Sistema de botones  (.btn)
+     6. Formularios y sliders
+     7. Control de volumen
+     8. Tarjetas y grids
+     9. Resultados de votación
+    10. Utilidades y animaciones
+
+   Reglas del proyecto:
+     - Mobile-first: SIEMPRE `min-width` en media queries.
+     - Escalado fluido con clamp(); breakpoints solo para cambios
+       estructurales (nº de columnas, dirección de un flex).
+     - Nada de z-index arbitrarios: usar la escala --z-*.
+     - Todo objetivo táctil mide al menos --tap (44px).
+   ========================================================================== */
+
+/* ==========================================================================
+   1. TOKENS
+   ========================================================================== */
+
+:root {
+  /* Color */
   --color-principal: #f542cb;
+  --color-principal-dark: #8016c7;
   --color-eliminate: #FA5649;
   --color-save: #8BFF62;
+  --color-spotify: #1DB954;
   --color-bg: #1E1921;
-  --color-bg-card: #252028; /* Slightly lighter card background */
+  --color-bg-card: #252028;
   --color-text: #FBF4FE;
-  
+
+  /* Superficies y bordes reutilizables */
+  --surface-1: rgba(255, 255, 255, 0.05);
+  --surface-2: rgba(255, 255, 255, 0.09);
+  --border-soft: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.28);
+
+  /* Tipografía */
   --font-title: 'Bebas Neue', display;
   --font-body: 'Manrope', system-ui, sans-serif;
   --font-bold: 'Montserrat', system-ui, sans-serif;
+
+  /* Espaciado fluido: dominado por vh, no por vw.
+     Este layout es una columna vertical apilada (mobile-first): lo que
+     decide si algo cabe es SIEMPRE el alto disponible, en cualquier
+     orientación. Con vw+vh (suma) una pantalla ancha-pero-baja (horizontal
+     de móvil) mantenía todo grande porque el ancho generoso compensaba la
+     poca altura -> desbordaba y se recortaba contenido. Con vh al mando
+     (+ un pelín de vw de propina) crece en vertical cuando sobra alto Y se
+     achica en horizontal-corto cuando escasea, sin depender del ancho. */
+  --space-2xs: clamp(0.2rem, 0.45vh + 0.15vw, 0.5rem);
+  --space-xs: clamp(0.3rem, 0.65vh + 0.2vw, 0.75rem);
+  --space-sm: clamp(0.45rem, 0.9vh + 0.3vw, 1.1rem);
+  --space-md: clamp(0.65rem, 1.3vh + 0.4vw, 1.7rem);
+  --space-lg: clamp(0.9rem, 1.8vh + 0.6vw, 2.4rem);
+  --space-xl: clamp(1.3rem, 2.6vh + 0.8vw, 3.6rem);
+
+  /* Radios */
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 26px;
+  --radius-pill: 999px;
+
+  /* Escala de z-index — nunca usar valores sueltos */
+  --z-background: -1;
+  --z-base: 1;
+  --z-raised: 5;
+  --z-dropdown: 10;
+  --z-header: 30;
+  --z-popover: 40;
+  --z-modal: 50;
+
+  /* Objetivo táctil mínimo (WCAG 2.5.5) */
+  --tap: 44px;
+
+  /* Altura reservada por el header fijo */
+  --header-h: clamp(56px, 12vw, 76px);
+
+  /* Curvas de animación */
+  --ease-out: cubic-bezier(0.25, 0.8, 0.25, 1);
+  --ease-spring: cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 
-* {
+/* ==========================================================================
+   2. RESET Y BASE
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
 }
 
+html {
+  /* Evita que iOS reescale el texto al girar el dispositivo */
+  -webkit-text-size-adjust: 100%;
+  scrollbar-width: none;
+
+  /* El scroll de la página se bloquea AQUÍ, no solo en <body>, y con
+     `clip`, no `hidden`. Dos problemas reales, no cosméticos:
+
+     1) Overflow propagation: si <html> no declara su propio overflow, el
+        navegador usa el de <body> para el viewport y trata a <body> como
+        si tuviera overflow:visible — el documento seguía siendo
+        desplazable de verdad.
+     2) `overflow: hidden` NO bloquea el scroll por completo: sigue
+        aceptando scrollTop por script. Cualquier `scrollIntoView` — que
+        el propio navegador dispara solo con hacer click en un botón o
+        moverse con Tab — desplazaba igualmente el contenido (confirmado
+        a mano). `overflow: clip` sí es un tope de verdad: no crea caja de
+        scroll ni por script, así que no hay nada que desplazar. */
+  height: 100%;
+  overflow: clip;
+}
+
+html::-webkit-scrollbar {
+  display: none;
+}
+
 body {
   font-family: var(--font-body);
   background-color: var(--color-bg);
-  background-image: 
+  background-image:
     radial-gradient(circle at 10% 20%, rgba(128, 22, 199, 0.15) 0%, transparent 20%),
     radial-gradient(circle at 90% 80%, rgba(250, 86, 73, 0.15) 0%, transparent 20%);
+  background-attachment: fixed;
   color: var(--color-text);
-  min-height: 100vh;
+
+  /* Altura FIJA al viewport (no min-height): nada de scroll de página, ni
+     vertical ni horizontal, en ninguna orientación. Todo el contenido debe
+     caber en esta caja — de ahí el min-height:0 en cascada más abajo
+     (#root, .container, .screen-container) para que los flex hijos puedan
+     encogerse en vez de forzar overflow, y el dimensionado híbrido vw+vh
+     del resto de la hoja para que el contenido se achique solo si hace
+     falta. */
+  height: 100vh;  /* fallback */
+  height: 100dvh; /* sin saltos al ocultarse la barra del navegador */
+  overflow: clip; /* no "hidden": ese sigue aceptando scroll por script (ver <html>) */
+
   display: flex;
   flex-direction: column;
-  padding: 0;
-  padding-top: clamp(30px, 6vw, 60px);
-  overflow-x: auto;
-  overflow-y: auto;
+
+  /* Espacio para el header fijo + notch superior */
+  padding-top: calc(var(--header-h) + env(safe-area-inset-top, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+
   -webkit-font-smoothing: antialiased;
 }
 
-@media (min-width: 1024px) {
-  body {
-    min-height: 100vh;
-    overflow-y: auto;
-  }
+img {
+  max-width: 100%;
+  height: auto;
 }
+
+/* La media suele venir en contenedores de tamaño fijo */
+img,
+svg,
+video {
+  display: block;
+}
+
+/* ==========================================================================
+   3. TIPOGRAFÍA
+   ========================================================================== */
+
+h1, h2, h3, h4 {
+  font-family: var(--font-title);
+  text-transform: uppercase;
+  letter-spacing: clamp(1px, 0.3vw, 2px);
+  color: var(--color-text);
+  line-height: 1.05;
+  text-wrap: balance;
+}
+
+h1 {
+  /* Dominado por vh (ver comentario en --space-* arriba): así crece en
+     pantallas altas y se achica en horizontal-corto sin desbordar. El
+     mínimo es más bajo que antes (1.9rem -> 1.5rem) para que en el caso
+     más extremo (móvil en horizontal, ~390px de alto reales) siga
+     habiendo margen de sobra para encoger sin recortar nada. */
+  font-size: clamp(1.5rem, 6vh + 1.2vw, 4.5rem);
+  margin-bottom: var(--space-xs);
+  text-align: center;
+  text-shadow: 0 0 30px rgba(128, 22, 199, 0.3);
+}
+
+h2 {
+  font-size: clamp(1.1rem, 4.2vh + 0.9vw, 2.8rem);
+  margin-bottom: var(--space-xs);
+  text-align: center;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+h3 {
+  font-size: clamp(0.9rem, 3vh + 0.6vw, 1.7rem);
+}
+
+p {
+  font-size: clamp(0.82rem, 2vh + 0.4vw, 1.25rem);
+  line-height: 1.6;
+  margin-bottom: var(--space-md);
+  text-align: center;
+  color: rgba(251, 244, 254, 0.7);
+  font-family: var(--font-bold);
+  font-weight: 400;
+  text-wrap: pretty;
+}
+
+/* ==========================================================================
+   4. LAYOUT
+   ========================================================================== */
 
 #root {
   width: 100%;
   max-width: 1400px;
   flex: 1;
-  margin: 0 auto;
-  padding: clamp(12px, 1.5vw, 20px);
-  overflow-y: auto;
-  overflow-x: hidden;
+  margin-inline: auto;
+  padding: var(--space-sm);
   display: flex;
   flex-direction: column;
-  justify-content: center;
   align-items: center;
-  height: 100%;
-  
-  /* Hide scrollbar but keep scrolling functional */
-  scrollbar-width: none;
-  -ms-overflow-style: none;
+  min-width: 0; /* permite encoger por debajo del contenido */
+  /* Sin esto, un flex item no encoge nunca por debajo de la altura de su
+     contenido (min-height:auto por defecto) — eso es justo lo que forzaba
+     el scroll de página cuando el contenido era más alto que el hueco. */
+  min-height: 0;
+
+  /* Centrado, como se pidió — nada de contenido pegado arriba con huecos
+     abajo. El recorte real (por si algo extremo no cupiera) vive en el
+     body (altura fija + overflow:clip), no aquí: overflow:hidden en un
+     flex column con contenido que desborda tiene un bug de posición real
+     en Chromium (el primer hijo termina renderizado muy por encima del
+     contenedor), así que estos contenedores internos se quedan en
+     overflow visible a propósito. Lo que realmente evita el scroll es que
+     el contenido esté bien dimensionado (ver --space-* y los tamaños
+     híbridos vh en el resto de la hoja), no el recorte por sí solo. */
+  justify-content: center;
 }
 
-#root::-webkit-scrollbar {
-  display: none;
-}
+/* Envoltorio raíz de App.tsx. Sin esta regla el div se encogía al ancho del
+   contenido (por el align-items: center de #root) y las rejillas internas
+   colapsaban a una sola columna aunque hubiera espacio de sobra. */
+.container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  gap: var(--space-xs);
 
-@media (min-width: 1024px) {
-  #root {
-    max-height: calc(100vh - 80px);
-    overflow: hidden;
-  }
+  justify-content: center;
+
+  /* Por encima del fondo animado (--z-background), que vive detrás de todo. */
+  position: relative;
+  z-index: var(--z-base);
 }
 
 .screen-container {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   width: 100%;
-  animation: fadeIn 0.4s ease-out;
-  padding-top: clamp(10px, 2vw, 20px);
+  min-width: 0;
+  min-height: 0;
+  animation: fadeIn 0.4s var(--ease-out);
   flex: 1;
-  min-height: 100%;
+
+  justify-content: center;
 }
 
-@keyframes fadeIn {
-  from { opacity: 0; transform: translateY(20px); }
-  to { opacity: 1; transform: translateY(0); }
+/* Contenedor de ancho legible, nunca pegado a los bordes */
+.container-narrow {
+  width: min(100%, 560px);
+  margin-inline: auto;
 }
 
-h1, h2, h3 {
-  font-family: var(--font-title);
-  text-transform: uppercase;
-  letter-spacing: 2px;
-  color: var(--color-text);
-  line-height: 1;
-}
+/* --- Header fijo --------------------------------------------------------- */
 
-h1 {
-  font-size: clamp(2rem, 6vw, 4rem);
-  margin-bottom: 0.5rem;
-  text-align: center;
-  /* Glowing text effect for main titles */
-  text-shadow: 0 0 30px rgba(128, 22, 199, 0.3); 
-}
-
-@media (max-width: 480px) {
-  h1 { font-size: 3.5rem; }
-}
-
-h2 {
-  font-size: clamp(1.8rem, 5vw, 2.5rem);
-  margin-bottom: clamp(0.6rem, 1vw, 0.8rem);
-  text-align: center;
-  color: rgba(255, 255, 255, 0.9);
-}
-
-p {
-  font-size: clamp(0.9rem, 2vw, 1.2rem);
-  line-height: 1.6;
-  margin-bottom: clamp(1.2rem, 2vw, 2rem);
-  text-align: center;
-  color: rgba(251, 244, 254, 0.7);
-  font-family: var(--font-bold);
-  font-weight: 400;
-}
-
-/* Modern Card Style */
-.card {
-  background: var(--color-bg-card);
-  border-radius: 24px;
-  padding: clamp(1.5rem, 3vw, 2.5rem);
+.header-bar {
   width: 100%;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 20px 60px -10px rgba(0, 0, 0, 0.6);
   display: flex;
-  flex-direction: column;
-  gap: clamp(1rem, 2vw, 1.5rem);
-  position: relative;
-  overflow: hidden;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-sm);
+
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+
+  /* Respeta el notch en vertical y en horizontal */
+  padding: var(--space-xs) var(--space-md);
+  padding-top: max(var(--space-xs), env(safe-area-inset-top, 0px));
+  padding-left: max(var(--space-md), env(safe-area-inset-left, 0px));
+  padding-right: max(var(--space-md), env(safe-area-inset-right, 0px));
+
+  min-height: var(--header-h);
+  background: transparent;
+  z-index: var(--z-header);
+
+  /* Contiene el apilamiento del popover de volumen */
+  isolation: isolate;
 }
 
-/* Shine effect on card (subtle) */
-.card::before {
-  content: '';
-  position: absolute;
-  top: 0; left: 0; right: 0; height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent);
+/* El header no debe bloquear los clics en el contenido de debajo… */
+.header-bar {
+  pointer-events: none;
+}
+/* …pero sus controles sí son interactivos. */
+.header-bar > * {
+  pointer-events: auto;
 }
 
-/* Inputs */
-input[type="text"], input[type="number"] {
-  background: rgba(0, 0, 0, 0.3);
-  border: 2px solid rgba(255, 255, 255, 0.1);
-  color: var(--color-text);
-  padding: clamp(0.8rem, 2vw, 1.2rem);
-  font-family: var(--font-bold);
-  font-weight: 600;
-  font-size: clamp(1rem, 3vw, 1.5rem);
-  border-radius: 16px;
-  width: 100%;
-  text-align: center;
-  transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
-  letter-spacing: clamp(1px, 0.2vw, 2px);
-}
+/* ==========================================================================
+   5. SISTEMA DE BOTONES
+   --------------------------------------------------------------------------
+   Un único API para todos los botones de la app:
 
-input:focus {
-  outline: none;
-  border-color: var(--color-principal);
-  box-shadow: 0 0 0 4px rgba(128, 22, 199, 0.2);
-  transform: translateY(-2px);
-}
+     .btn                        base (obligatoria)
+     .btn--primary               acción principal (rosa)
+     .btn--secondary             acción secundaria (contorno neutro)
+     .btn--ghost                 terciaria, sin borde
+     .btn--save / .btn--kill     acciones del juego (verde / rojo)
+     .btn--spotify               enlace a Spotify (verde Spotify)
+     .btn--danger                = kill, alias semántico
 
-input::placeholder {
-  color: rgba(255, 255, 255, 0.2);
-  font-weight: 400;
-  letter-spacing: 0;
-  font-size: 1rem;
-}
+     .btn--sm / .btn--lg         tamaño (por defecto: medio)
+     .btn--block                 ocupa todo el ancho
+     .btn--icon                  cuadrado, solo icono
+     .btn--tile                  tarjeta seleccionable (rejillas)
 
-/* Buttons */
+   Se aplica a <button> y a <a>, para que un enlace pueda parecer un botón.
+   ========================================================================== */
+
+.btn,
 button {
-  border: 2px solid;
-  cursor: pointer;
-  font-family: var(--font-bold);
-  font-weight: 800; /* Extra bold */
-  text-transform: uppercase;
-  padding: clamp(0.8rem, 1.5vw, 1.2rem) clamp(1.2rem, 3vw, 2rem);
-  border-radius: 16px;
-  font-size: clamp(0.8rem, 2vw, 1rem);
-  transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  --btn-color: var(--color-text);
+  --btn-border: rgba(255, 255, 255, 0.22);
+  --btn-bg: rgba(255, 255, 255, 0.07);
+  --btn-bg-hover: rgba(255, 255, 255, 0.14);
+  --btn-glow: rgba(255, 255, 255, 0.25);
+
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: clamp(0.5rem, 1.5vw, 0.8rem);
+  gap: var(--space-xs);
+
+  /* min-height garantiza el objetivo táctil aunque el texto sea corto */
+  min-height: var(--tap);
+  padding: clamp(0.7rem, 1.6vw, 1rem) clamp(1.1rem, 3vw, 1.8rem);
+
+  font-family: var(--font-bold);
+  font-weight: 800;
+  font-size: clamp(0.82rem, 2vw, 1rem);
+  line-height: 1.15;
   letter-spacing: clamp(0.5px, 0.2vw, 1px);
-  width: 100%;
+  text-transform: uppercase;
+  text-decoration: none;
+  text-align: center;
+
+  color: var(--btn-color);
+  background-color: var(--btn-bg);
+  border: 1.5px solid var(--btn-border);
+  border-radius: var(--radius-md);
+
+  cursor: pointer;
   position: relative;
-  overflow: hidden;
-  background-color: transparent;
+  min-width: 0;
+  transition:
+    transform 0.2s var(--ease-spring),
+    background-color 0.2s var(--ease-out),
+    border-color 0.2s var(--ease-out),
+    box-shadow 0.2s var(--ease-out),
+    opacity 0.2s var(--ease-out);
+
+  /* Evita el resaltado azul al tocar en móvil */
+  -webkit-tap-highlight-color: transparent;
 }
 
-button:hover:not(:disabled) {
-  transform: translateY(-4px); 
-  filter: brightness(1.1);
-  box-shadow: 0 15px 30px -5px rgba(0, 0, 0, 0.4);
-  background-color: rgba(255, 255, 255, 0.05);
+/* Glass tipo Apple: relleno translúcido del color de acento + blur, en vez
+   de un color plano. Coherente con los contenedores oscuros de la app
+   (inicio, selector de avatar, carga, fin de partida).
+   IMPORTANTE: solo en `.btn`, nunca en el `button` sin clase — un montón de
+   botones "invisibles" de la app (el disparador del avatar en EnterName,
+   los ítems de las listas desplegables en VersusSelect...) se apoyan en
+   `background:transparent; border:none` para no pintar nada. El blur SÍ se
+   ve aunque el fondo sea transparente (difumina lo que hay detrás), así que
+   colarlo en el selector `button` genérico dejaba un recuadro oscuro y
+   borroso detrás de esos botones que nunca debían mostrar ninguna caja. */
+.btn {
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
 }
 
-button:active:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 5px 15px -3px rgba(0, 0, 0, 0.4);
+/* Hover solo donde existe un puntero real: en táctil el estado :hover
+   se queda "pegado" tras el tap.
+   Solo `.btn`, NUNCA el `button` a secas: mismo motivo que el blur de
+   arriba — los botones sin clase (el disparador del avatar, los ítems de
+   VersusSelect...) heredan `border-radius` de la regla base, y si además
+   pintan un `box-shadow`/`background-color` en :hover, aparece un halo
+   blanco con forma de cuadrado redondeado detrás de un icono que debería
+   quedarse invisible. */
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover:not(:disabled):not([aria-disabled='true']) {
+    transform: translateY(-3px);
+    background-color: var(--btn-bg-hover);
+    box-shadow: 0 10px 22px -8px var(--btn-glow);
+  }
 }
 
-button:disabled {
+.btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
+}
+
+/* Un único estilo de foco para todo, imprescindible para teclado */
+.btn:focus-visible,
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+[tabindex]:focus-visible {
+  outline: 3px solid var(--color-principal);
+  outline-offset: 3px;
+  border-radius: var(--radius-sm);
+}
+
+.btn:disabled,
+button:disabled,
+.btn[aria-disabled='true'] {
   opacity: 0.4;
   cursor: not-allowed;
-  filter: grayscale(1);
+  filter: grayscale(0.8);
   transform: none;
+  box-shadow: none;
 }
 
-/* Primary Button (Use for neutral confirms) */
+/* --- Variantes de color -------------------------------------------------- */
+
+.btn--primary,
 button.primary {
-  border-color: var(--color-principal);
-  color: var(--color-principal);
+  --btn-color: var(--color-principal);
+  --btn-bg: rgba(245, 66, 203, 0.16);
+  --btn-border: rgba(245, 66, 203, 0.55);
+  --btn-bg-hover: rgba(245, 66, 203, 0.26);
+  --btn-glow: rgba(245, 66, 203, 0.5);
 }
 
-button.primary:hover:not(:disabled) {
-  background-color: rgba(128, 22, 199, 0.1);
-  box-shadow: 0 10px 20px -5px rgba(128, 22, 199, 0.4);
-}
-
-/* Secondary Button (Outlined) */
+.btn--secondary,
 button.secondary {
-  background-color: transparent;
-  border-color: rgba(255, 255, 255, 0.3);
-  color: var(--color-text);
-  padding: 1rem 2rem; /* Slightly smaller padding */
+  --btn-color: var(--color-text);
+  --btn-bg: rgba(255, 255, 255, 0.06);
+  --btn-border: var(--border-strong);
+  --btn-bg-hover: rgba(255, 255, 255, 0.14);
+  --btn-glow: rgba(255, 255, 255, 0.2);
 }
 
-button.secondary:hover {
-  border-color: rgba(255, 255, 255, 0.6);
-  background-color: rgba(255, 255, 255, 0.05);
+.btn--ghost {
+  --btn-color: var(--color-text);
+  --btn-border: transparent;
+  --btn-bg: transparent;
+  --btn-bg-hover: var(--surface-1);
+  --btn-glow: transparent;
 }
 
-/* Eliminate Button */
-button.eliminate {
-  border-color: var(--color-eliminate);
-  color: var(--color-eliminate);
-}
-
-button.eliminate:hover:not(:disabled) {
-  background-color: rgba(250, 86, 73, 0.1);
-  box-shadow: 0 10px 20px -5px rgba(250, 86, 73, 0.4);
-}
-
-/* Save Button */
+.btn--save,
 button.save {
-  border-color: var(--color-save);
-  color: var(--color-save);
+  --btn-color: var(--color-save);
+  --btn-bg: rgba(139, 255, 98, 0.14);
+  --btn-border: rgba(139, 255, 98, 0.55);
+  --btn-bg-hover: rgba(139, 255, 98, 0.24);
+  --btn-glow: rgba(139, 255, 98, 0.5);
 }
 
-button.save:hover:not(:disabled) {
-  background-color: rgba(139, 255, 98, 0.1);
-  box-shadow: 0 10px 20px -5px rgba(139, 255, 98, 0.4);
+.btn--kill,
+.btn--danger,
+button.eliminate {
+  --btn-color: var(--color-eliminate);
+  --btn-bg: rgba(250, 86, 73, 0.14);
+  --btn-border: rgba(250, 86, 73, 0.55);
+  --btn-bg-hover: rgba(250, 86, 73, 0.24);
+  --btn-glow: rgba(250, 86, 73, 0.5);
 }
 
-/* Button Group Layouts */
+.btn--spotify {
+  --btn-color: var(--color-spotify);
+  --btn-bg: rgba(29, 185, 84, 0.14);
+  --btn-border: rgba(29, 185, 84, 0.55);
+  --btn-bg-hover: rgba(29, 185, 84, 0.24);
+  --btn-glow: rgba(29, 185, 84, 0.5);
+}
+
+/* Botones blancos: acciones que deben destacar por encima del color de
+   modo (salvar/eliminar) — "Comenzar Previews" y "Votar". */
+.btn--white {
+  --btn-color: #1e1921;
+  --btn-bg: rgba(255, 255, 255, 0.92);
+  --btn-border: rgba(255, 255, 255, 0.95);
+  --btn-bg-hover: #ffffff;
+  --btn-glow: rgba(255, 255, 255, 0.6);
+}
+
+/* --- Tamaños ------------------------------------------------------------- */
+
+.btn--sm {
+  min-height: var(--tap);
+  padding: clamp(0.45rem, 1.2vw, 0.6rem) clamp(0.8rem, 2vw, 1.1rem);
+  font-size: clamp(0.72rem, 1.7vw, 0.85rem);
+  border-radius: var(--radius-sm);
+}
+
+.btn--lg {
+  /* min-height y el padding vertical dominados por vh: en horizontal
+     angosto (poco alto, mucho ancho) un botón grande no debe seguir
+     midiendo lo mismo solo porque sobra ancho — eso restaba justo el
+     espacio vertical que hacía falta para que todo cupiera sin scroll. */
+  min-height: clamp(44px, 9vh, 64px);
+  padding: clamp(0.6rem, 1.6vh, 1.4rem) clamp(1.5rem, 4vw, 2.4rem);
+  font-size: clamp(0.95rem, 2.4vh + 0.6vw, 1.15rem);
+  border-radius: var(--radius-lg);
+}
+
+/* --- Formas -------------------------------------------------------------- */
+
+.btn--block {
+  width: 100%;
+}
+
+.btn--icon {
+  /* Cuadrado perfecto, siempre ≥ objetivo táctil */
+  width: var(--tap);
+  height: var(--tap);
+  min-height: var(--tap);
+  padding: 0;
+  flex: 0 0 auto;
+  border-radius: var(--radius-pill);
+  gap: 0;
+}
+
+.btn--icon.btn--sm {
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+}
+
+.btn--icon.btn--lg {
+  width: clamp(56px, 14vw, 72px);
+  height: clamp(56px, 14vw, 72px);
+}
+
+/* --- Tile: tarjeta seleccionable de una rejilla (género, artista, modo) --- */
+
+.btn--tile {
+  --btn-color: var(--color-text);
+  --btn-border: rgba(128, 22, 199, 0.28);
+  --btn-bg: rgba(128, 22, 199, 0.1);
+  --btn-bg-hover: rgba(128, 22, 199, 0.22);
+  --btn-glow: rgba(128, 22, 199, 0.5);
+
+  flex-direction: column;
+  gap: var(--space-xs);
+  width: 100%;
+  min-height: clamp(40px, 14vh, 90px);
+  padding: var(--space-sm);
+  border-radius: var(--radius-md);
+  font-size: clamp(0.7rem, 1.9vw, 0.95rem);
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: 0;
+  /* Nombres largos de artista no deben desbordar la tarjeta */
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+.btn--tile .btn__icon {
+  color: var(--color-principal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn--tile img {
+  width: clamp(34px, 9vw, 64px);
+  height: clamp(34px, 9vw, 64px);
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+}
+
+/* Estado seleccionado de un tile */
+.btn--tile[aria-pressed='true'],
+.btn--tile.is-selected {
+  --btn-border: var(--color-principal);
+  --btn-bg: rgba(245, 66, 203, 0.18);
+  box-shadow: 0 0 0 1px var(--color-principal), 0 8px 24px -10px var(--color-principal);
+}
+
+/* Rejilla SAVE IT / KILL IT: apiladas solo en pantallas muy estrechas,
+   lado a lado en cuanto hay sitio (que es como deben leerse: dos opciones
+   enfrentadas, no una lista). */
+.mode-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-md);
+  width: 100%;
+  max-width: 900px;
+}
+
+@media (min-width: 560px) {
+  .mode-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-lg);
+  }
+}
+
+/* --- Botón hero: las tarjetas grandes SAVE IT / KILL IT ------------------- */
+
+.btn--hero {
+  flex-direction: column;
+  gap: var(--space-sm);
+  width: 100%;
+  min-height: clamp(140px, 34vw, 220px);
+  padding: var(--space-lg);
+  border-radius: var(--radius-xl);
+  font-size: clamp(1rem, 3.2vw, 1.35rem);
+  letter-spacing: 2px;
+}
+
+.btn--hero img {
+  width: clamp(44px, 12vw, 64px);
+  height: clamp(44px, 12vw, 64px);
+}
+
+/* Botón de volver del header */
+.back-btn {
+  --btn-color: var(--color-text);
+  --btn-border: transparent;
+  --btn-bg: var(--surface-1);
+  --btn-bg-hover: var(--surface-2);
+  width: var(--tap);
+  height: var(--tap);
+  min-height: var(--tap);
+  padding: 0;
+  border-radius: var(--radius-pill);
+  flex: 0 0 auto;
+}
+
+/* Grupos de botones */
 .button-group {
   display: flex;
   flex-direction: column;
-  gap: clamp(1.2rem, 2.5vw, 2rem);
+  gap: var(--space-sm);
   width: 100%;
-  margin-top: clamp(1.2rem, 2vw, 2rem);
+  margin-top: var(--space-md);
 }
 
 @media (min-width: 600px) {
@@ -280,448 +671,805 @@ button.save:hover:not(:disabled) {
   }
 }
 
+/* Fila de acciones que envuelve en pantallas estrechas */
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  width: 100%;
+  justify-content: center;
+}
+
+.btn-row > * {
+  flex: 1 1 clamp(140px, 40%, 260px);
+  min-width: 0;
+}
+
+/* ==========================================================================
+   6. FORMULARIOS Y SLIDERS
+   ========================================================================== */
+
+input[type='text'],
+input[type='number'] {
+  background: rgba(0, 0, 0, 0.3);
+  border: 2px solid var(--border-soft);
+  color: var(--color-text);
+  padding: clamp(0.5rem, 1.6vh + 0.6vw, 1.1rem);
+  font-family: var(--font-bold);
+  font-weight: 600;
+
+  /* 16px mínimo: por debajo, iOS Safari hace zoom al enfocar. El resto
+     del clamp está dominado por vh (ver --space-* arriba) para no
+     quedarse grande en horizontal angosto. */
+  font-size: max(16px, clamp(1rem, 1.6vh + 1vw, 1.4rem));
+
+  border-radius: var(--radius-md);
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap);
+  text-align: center;
+  transition: all 0.25s var(--ease-out);
+  letter-spacing: clamp(1px, 0.2vw, 2px);
+}
+
+input:focus {
+  outline: none;
+  border-color: var(--color-principal);
+  box-shadow: 0 0 0 4px rgba(245, 66, 203, 0.2);
+}
+
+input::placeholder {
+  color: rgba(255, 255, 255, 0.25);
+  font-weight: 400;
+  letter-spacing: 0;
+  font-size: max(16px, 1rem);
+}
+
+/* Range genérico */
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  background: transparent;
+  cursor: pointer;
+  /* Franja táctil cómoda aunque la pista sea fina */
+  min-height: var(--tap);
+}
+
+input[type='range']::-webkit-slider-runnable-track {
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 3px;
+}
+
+input[type='range']::-moz-range-track {
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 3px;
+}
+
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 26px;
+  width: 26px;
+  border-radius: 50%;
+  background: var(--color-principal);
+  cursor: pointer;
+  margin-top: -10px;
+  box-shadow: 0 0 10px rgba(245, 66, 203, 0.7);
+  border: 3px solid #fff;
+  transition: transform 0.12s var(--ease-out);
+}
+
+input[type='range']::-moz-range-thumb {
+  height: 26px;
+  width: 26px;
+  border-radius: 50%;
+  background: var(--color-principal);
+  cursor: pointer;
+  box-shadow: 0 0 10px rgba(245, 66, 203, 0.7);
+  border: 3px solid #fff;
+}
+
+input[type='range']:active::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+
+.range-container {
+  width: 100%;
+  margin: var(--space-lg) 0;
+  padding: 0 var(--space-xs);
+}
+
+.range-labels {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--space-sm);
+  font-family: var(--font-bold);
+  font-size: 0.9rem;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+/* ==========================================================================
+   7. CONTROL DE SONIDO
+   --------------------------------------------------------------------------
+   Un único botón: silenciar / activar. Nada más.
+
+   Historial de este control, por si vuelve la tentación de complicarlo:
+     - Deslizador flotante  -> se salía de pantalla en móvil.
+     - Píldora con dos iconos de altavoz -> parecía duplicado.
+     - Tarjeta con botón "Silenciar" de texto -> ruidosa.
+     - Barra siempre visible -> ensuciaba el header.
+   El nivel de volumen ya lo controla el dispositivo (botones del móvil o
+   el mezclador del sistema); lo que hace falta en mitad de una partida es
+   cortar el sonido de golpe.
+   ========================================================================== */
+
+.sound-btn {
+  --btn-border: transparent;
+  --btn-bg: var(--surface-1);
+  --btn-bg-hover: var(--surface-2);
+
+  width: var(--tap);
+  height: var(--tap);
+  min-height: var(--tap);
+  padding: 0;
+  flex: 0 0 auto;
+  border-radius: var(--radius-pill);
+  color: var(--color-text);
+  position: relative;
+}
+
+/* Estado silenciado: rojo y con un anillo que lo hace evidente de un vistazo */
+.sound-btn.is-muted {
+  --btn-bg: rgba(250, 86, 73, 0.16);
+  --btn-bg-hover: rgba(250, 86, 73, 0.26);
+  color: var(--color-eliminate);
+  box-shadow: 0 0 0 2px rgba(250, 86, 73, 0.45);
+}
+
+/* Contenedor del icono + barra */
+.sound {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+/* --- Barra de volumen ----------------------------------------------------
+   Aparece bajo el icono al pasar el ratón (escritorio) o al mantener
+   pulsado (móvil). En reposo el header queda limpio. */
+
+.sound__bar {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0; /* anclada al icono: nunca se sale por la derecha */
+  transform-origin: top right;
+
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+
+  width: 208px;
+  max-width: calc(100vw - var(--space-lg));
+  padding: var(--space-sm) var(--space-md);
+
+  border-radius: var(--radius-pill);
+  background: rgba(37, 32, 40, 0.6);
+  border: 1px solid var(--border-soft);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  z-index: var(--z-popover);
+}
+
+/* Puente invisible hasta el icono: evita que se cierre al mover el ratón */
+.sound__bar::before {
+  content: '';
+  position: absolute;
+  top: -10px;
+  left: 0;
+  right: 0;
+  height: 10px;
+}
+
+.sound__range {
+  flex: 1;
+  min-width: 0;
+  min-height: 24px;
+}
+
+.sound__range::-webkit-slider-runnable-track {
+  height: 12px;
+  border-radius: var(--radius-pill);
+  /* Relleno proporcional; --pct lo escribe el componente */
+  background: linear-gradient(
+    to right,
+    var(--color-principal-dark) 0%,
+    var(--color-principal) var(--pct, 100%),
+    rgba(255, 255, 255, 0.14) var(--pct, 100%),
+    rgba(255, 255, 255, 0.14) 100%
+  );
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.sound__range::-moz-range-track {
+  height: 12px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.sound__range::-webkit-slider-thumb {
+  height: 24px;
+  width: 24px;
+  margin-top: -6px;
+  border-width: 3px;
+  box-shadow: 0 0 12px rgba(245, 66, 203, 0.75);
+}
+
+.sound__range::-moz-range-thumb {
+  height: 24px;
+  width: 24px;
+  border-width: 3px;
+}
+
+/* Silenciado: la barra se apaga pero sigue manejable */
+.sound__range.is-muted::-webkit-slider-runnable-track {
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+}
+
+.sound__range.is-muted::-webkit-slider-thumb {
+  background: rgba(255, 255, 255, 0.4);
+  box-shadow: none;
+}
+
+.sound__pct {
+  flex: 0 0 auto;
+  min-width: 2.6em;
+  text-align: right;
+  font-family: var(--font-bold);
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+  opacity: 0.85;
+}
+
+/* Botón de Spotify aún resolviendo el enlace exacto */
+.btn--spotify.is-resolving {
+  opacity: 0.75;
+}
+
+/* ==========================================================================
+   8. TARJETAS Y GRIDS
+   ========================================================================== */
+
+.card {
+  /* Glass, no negro sólido: deja ver el fondo animado detrás, igual que
+     .vote-result-card en la pantalla de resultados. */
+  background: rgba(37, 32, 40, 0.5);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  border-radius: var(--radius-lg);
+  padding: var(--space-lg);
+  width: 100%;
+  max-width: min(100%, 560px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 20px 60px -10px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  position: relative;
+  overflow: hidden;
+}
+
+.card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
+}
+
+.card--wide {
+  max-width: min(100%, 900px);
+}
+
+/* --- Modal genérico: respaldo + panel, para no seguir reinventando cada
+   overlay a mano (error global, selector de avatar, etc). ------------------ */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-md);
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(6px);
+  z-index: var(--z-modal);
+  animation: modalBackdropIn 0.15s var(--ease-out);
+}
+
+.modal {
+  width: 100%;
+  max-width: 420px;
+  max-height: 85svh;
+  overflow-y: auto;
+  background: rgba(37, 32, 40, 0.55);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-lg);
+  padding: var(--space-lg);
+  box-shadow: 0 20px 60px -10px rgba(0, 0, 0, 0.7);
+  animation: modalPanelIn 0.2s var(--ease-spring);
+}
+
+.modal--danger {
+  border-color: rgba(250, 86, 73, 0.5);
+  box-shadow: 0 20px 60px -10px rgba(0, 0, 0, 0.7), 0 0 30px rgba(250, 86, 73, 0.25);
+}
+
+.modal--wide {
+  max-width: 560px;
+}
+
+.modal__title {
+  margin: 0 0 var(--space-sm);
+  font-size: clamp(1.1rem, 3vw, 1.3rem);
+}
+
+.modal--danger .modal__title {
+  color: var(--color-eliminate);
+}
+
+.modal__body {
+  margin: 0 0 var(--space-lg);
+  font-size: 0.95rem;
+  line-height: 1.4;
+  color: var(--color-text);
+}
+
+@keyframes modalBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modalPanelIn {
+  from { opacity: 0; transform: scale(0.94) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* --- Selector de avatar --------------------------------------------------- *
+   Sin recuadro en el seleccionado (se quitó a petición): la confirmación
+   ahora es una insignia de check en la esquina, más discreta que un borde
+   grueso alrededor de toda la miniatura. */
+.avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: var(--space-sm);
+}
+
+@media (min-width: 640px) {
+  .avatar-grid {
+    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+    gap: var(--space-md);
+  }
+}
+
+.avatar-option {
+  cursor: pointer;
+  padding: 0;
+  min-height: 0;
+  aspect-ratio: 1;
+  overflow: hidden;
+  position: relative;
+  border-radius: var(--radius-md);
+  border: 2px solid transparent;
+  background: var(--surface-2);
+  transition: transform 0.2s var(--ease-out), box-shadow 0.2s ease;
+}
+
+.avatar-option img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.avatar-option.is-selected {
+  transform: scale(1.05);
+}
+
+.avatar-option__check {
+  position: absolute;
+  bottom: 6px;
+  right: 6px;
+  width: clamp(20px, 5vw, 26px);
+  height: clamp(20px, 5vw, 26px);
+  border-radius: 50%;
+  background: var(--color-principal);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  animation: voteRibbonIn 0.2s var(--ease-spring);
+}
+
 .grid-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: clamp(0.6rem, 1vw, 1rem);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
   width: 100%;
 }
 
-/* Grid para candiones - Responsive */
+/* --- Rejilla genérica de opciones ---------------------------------------- *
+   Intrínseca: el nº de columnas sale del ancho disponible, sin breakpoints. */
 .grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: clamp(0.8rem, 2vw, 1.2rem);
+  grid-template-columns: repeat(auto-fit, minmax(clamp(88px, 24vw, 150px), 1fr));
+  gap: var(--space-sm);
   width: 100%;
-  margin-bottom: 1rem;
-  padding: 0 0.5rem;
+  margin-bottom: var(--space-md);
 }
 
-/* Mobile First - 3 columns on mobile */
-@media (max-width: 600px) {
-  .grid {
-    grid-template-columns: repeat(3, 1fr);
-    gap: clamp(0.6rem, 1.5vw, 0.9rem);
-    padding: 0 0.3rem;
-  }
+/* --- Rejillas de selección (artista / género / año / década) -------------- */
+.artist-grid,
+.selector-grid,
+.genre-grid {
+  display: grid;
+  /* minmax(0, …) evita que un nombre largo desborde la columna */
+  grid-template-columns: repeat(auto-fill, minmax(clamp(78px, 21vw, 160px), 1fr));
+  gap: var(--space-sm);
+  width: 100%;
+  max-width: 1300px;
+  margin-inline: auto;
+  padding-inline: var(--space-xs);
 }
 
-/* Tablet - 5 columns */
-@media (min-width: 601px) and (max-width: 1023px) {
-  .grid {
-    grid-template-columns: repeat(5, 1fr);
-    gap: clamp(0.8rem, 1.5vw, 1rem);
-    padding: 0 0.5rem;
-  }
+.selector-container {
+  width: 100%;
+  max-width: 1400px;
+  margin-inline: auto;
+  padding: var(--space-md) var(--space-xs);
 }
 
-/* Desktop - 5 columns */
-@media (min-width: 1024px) {
-  .grid {
-    grid-template-columns: repeat(5, 1fr);
-    gap: clamp(0.8rem, 2vw, 1.2rem);
-    padding: 0 0.5rem;
-  }
+.selector-input {
+  width: 100%;
+  max-width: 600px;
+  margin: 0 auto var(--space-md) !important;
+  display: block !important;
 }
 
-/* Song card con bordes curvos */
+.selector-title {
+  font-size: clamp(1.5rem, 5.5vw, 3rem) !important;
+  margin-bottom: var(--space-sm) !important;
+}
+
+.selector-subtitle {
+  font-size: clamp(0.85rem, 2vw, 1rem) !important;
+  margin-bottom: var(--space-sm) !important;
+}
+
+/* Los .selector-item ahora son .btn--tile; se conservan estas reglas para
+   no romper pantallas que aún usen la clase antigua. */
+.selector-item {
+  min-height: clamp(40px, 14vh, 90px);
+}
+
+/* --- Rejilla de jugadores ------------------------------------------------ */
+.players-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(clamp(96px, 26vw, 170px), 1fr));
+  gap: var(--space-sm);
+  width: 100%;
+  max-width: 900px;
+  margin-inline: auto;
+}
+
+/* --- Tarjeta de canción -------------------------------------------------- */
 .song-card {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: clamp(0.4rem, 1vw, 0.7rem);
+  gap: var(--space-2xs);
   padding: 0;
   background: transparent;
   border: none;
   border-radius: 0;
   cursor: pointer;
-  transition: all 0.3s ease;
+  transition: transform 0.3s var(--ease-out);
   position: relative;
+  min-width: 0;
+  width: 100%;
 }
 
-.song-card:hover {
-  transform: translateY(-8px);
+@media (hover: hover) and (pointer: fine) {
+  .song-card:hover {
+    transform: translateY(-8px);
+  }
 }
 
 .song-card.selected {
-  transform: scale(1.05);
+  transform: scale(1.04);
 }
 
 .song-card img {
-  width: clamp(90px, 22vw, 180px);
-  height: clamp(90px, 22vw, 180px);
-  border-radius: 16px;
+  width: 100%;
+  max-width: clamp(90px, 14vw + 14vh, 260px);
+  max-height: clamp(72px, 8vw + 17.7vh, 260px);
+  aspect-ratio: 1;
+  height: auto;
+  border-radius: var(--radius-md);
   object-fit: cover;
-  box-shadow: 0 10px 30px rgba(0,0,0,0.4);
-  transition: all 0.3s ease;
-}
-
-@media (max-width: 600px) {
-  .song-card img {
-    width: clamp(80px, 20vw, 120px);
-    height: clamp(80px, 20vw, 120px);
-  }
-}
-
-@media (min-width: 601px) and (max-width: 1023px) {
-  .song-card img {
-    width: clamp(100px, 18vw, 140px);
-    height: clamp(100px, 18vw, 140px);
-  }
-}
-
-@media (min-width: 1024px) {
-  .song-card img {
-    width: clamp(130px, 25vw, 180px);
-    height: clamp(130px, 25vw, 180px);
-  }
-}
-
-.song-card:hover img {
-  box-shadow: 0 15px 40px rgba(128, 22, 199, 0.3);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  transition: box-shadow 0.3s var(--ease-out);
 }
 
 .song-card.selected img {
-  box-shadow: 0 0 30px rgba(128, 22, 199, 0.5);
+  box-shadow: 0 0 30px rgba(245, 66, 203, 0.55);
+}
+
+/* Estado "se puede votar": aro de color de acento al pasar el ratón/foco,
+   para que quede claro que tocar la tarjeta = votar por ella. */
+.song-card.voting:hover img,
+.song-card.voting:focus-visible img {
+  box-shadow: 0 0 0 3px var(--card-accent), 0 16px 40px -10px var(--card-accent);
+}
+
+.song-card.voting:focus-visible {
+  outline: none;
+}
+
+/* Icono de modo (salvar/eliminar) persistente en la esquina de cada
+   tarjeta durante la votación: refuerza qué hace un toque sin depender
+   solo del texto de cabecera. */
+.song-mode-badge {
+  position: absolute;
+  top: var(--space-2xs);
+  left: var(--space-2xs);
+  width: clamp(26px, 6.5vw, 34px);
+  height: clamp(26px, 6.5vw, 34px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: #fff;
+  z-index: var(--z-raised);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+
+/* Botón de Spotify anclado a la esquina superior izquierda de la portada
+   (antes vivía suelto debajo del nombre de la canción). Mismo sitio que
+   .song-mode-badge, pero nunca coinciden a la vez: uno se ve durante la
+   votación, el otro solo fuera de ella. */
+/* Solo el logo, sin el círculo/borde de botón: se pidió explícitamente
+   quitar el "chip" y dejar únicamente el icono. Como ya no hay fondo que
+   garantice contraste sobre portadas claras, usamos drop-shadow en vez de
+   box-shadow (sigue el contorno del icono, no de una caja invisible). Los
+   !important pisan el sistema .btn genérico (fondo/borde/blur/sombra de
+   hover), que si no se aplicaría por ser el mismo elemento <a class="btn">. */
+.song-corner-spotify {
+  position: absolute !important;
+  top: var(--space-2xs);
+  left: var(--space-2xs);
+  z-index: var(--z-raised);
+  width: clamp(20px, 5vw, 26px) !important;
+  height: clamp(20px, 5vw, 26px) !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 4px rgba(0, 0, 0, 0.5));
+}
+
+/* Confirmación de voto: cinta al pie de la carátula, más clara que solo un brillo. */
+.song-vote-ribbon {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2xs);
+  padding: var(--space-2xs) var(--space-xs);
+  font-size: clamp(0.7rem, 2vw, 0.85rem);
+  font-weight: 800;
+  color: #fff;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  animation: voteRibbonIn 0.3s var(--ease-spring);
+}
+
+@keyframes voteRibbonIn {
+  from { transform: translateY(100%); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.voting-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2xs);
+  text-align: center;
+  font-weight: 700;
+  font-size: clamp(0.8rem, 2.4vw, 0.95rem);
+  margin: 0 auto clamp(0.5rem, 1.2vw, 0.8rem);
 }
 
 .song-card h3 {
-  font-size: clamp(0.75rem, 2.5vw, 1.3rem);
+  font-size: clamp(0.75rem, 1.8vh + 1vw, 1.15rem);
   text-align: center;
   color: var(--color-text);
-  margin: clamp(0.4rem, 1.5vw, 1rem) 0 clamp(0.2rem, 1vw, 0.5rem);
-  max-width: clamp(100px, 45vw, 220px);
+  margin: var(--space-2xs) 0 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .song-card p {
-  font-size: clamp(0.6rem, 2vw, 0.95rem);
+  font-size: clamp(0.65rem, 1.5vh + 0.8vw, 0.95rem);
   margin: 0;
   opacity: 0.8;
   text-align: center;
-  max-width: clamp(100px, 45vw, 220px);
-}
-
-/* Vote results styles */
-.vote-results {
-  width: 100%;
-  margin: 2rem 0;
-}
-
-.vote-item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 1rem;
-  padding: 1rem;
-  background: rgba(128, 22, 199, 0.1);
-  border: 1px solid rgba(128, 22, 199, 0.2);
-  border-radius: 12px;
-  margin-bottom: 1rem;
-  font-size: 1.1rem;
-}
-
-.vote-summary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 1.5rem;
-  width: 100%;
-  margin: 2rem 0;
-}
-
-.vote-song-bar {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.8rem;
-  padding: 1rem;
-  background: rgba(128, 22, 199, 0.1);
-  border: 1px solid rgba(128, 22, 199, 0.2);
-  border-radius: 12px;
-}
-
-.vote-song-bar img {
-  width: clamp(80px, 20vw, 120px);
-  height: clamp(80px, 20vw, 120px);
-  border-radius: 12px;
-  object-fit: cover;
-}
-
-.vote-song-bar .vote-count {
-  font-size: clamp(1.2rem, 3vw, 1.5rem);
-  font-weight: bold;
-  color: var(--color-principal);
-}
-
-.vote-song-bar .song-name {
-  font-size: clamp(0.7rem, 2vw, 0.95rem);
-  text-align: center;
-  opacity: 0.9;
-}
-
-/* Timer */
-.timer {
-  font-size: clamp(2rem, 6vw, 3rem);
-  font-weight: bold;
-  color: var(--color-principal);
-  text-align: center;
-  margin: clamp(1.2rem, 2.5vw, 2rem) 0;
-  padding: clamp(0.6rem, 1.5vw, 1rem);
-  border-radius: 12px;
-  background: rgba(128, 22, 199, 0.1);
-  transition: all 0.3s ease;
-}
-
-.timer.warning {
-  color: var(--color-eliminate);
-  animation: pulse 0.5s ease-in-out infinite;
-}
-
-@keyframes pulse {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.1); }
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-/* Responsive */
-@media (max-width: 480px) {
-  .vote-summary {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 1rem;
-    width: 100%;
-    margin: 1.5rem 0;
-  }
-
-  .vote-song-bar img {
-    width: clamp(70px, 18vw, 100px);
-    height: clamp(70px, 18vw, 100px);
-  }
-}
-
-/* Players Grid Responsive Layout */
-.players-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr) !important;
-  gap: 1rem !important;
-}
-
-@media (max-width: 1200px) {
-  .players-grid {
-    grid-template-columns: repeat(3, 1fr) !important;
-  }
-}
-
-@media (max-width: 768px) {
-  .players-grid {
-    grid-template-columns: repeat(2, 1fr) !important;
-  }
-}
-
-@media (max-width: 480px) {
-  .players-grid {
-    grid-template-columns: repeat(2, 1fr) !important;
-  }
-}
-
-.full-width {
-  width: 100%;
-}
-
-/* Configuration Layout - Responsive for sliders */
-.config-grid-2 {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 3rem;
-  margin-bottom: 1.5rem;
-  width: 100%;
-}
-
-/* Mobile - stack vertically */
-@media (max-width: 600px) {
-  .config-grid-2 {
-    grid-template-columns: 1fr;
-    gap: 2rem;
-  }
-}
-
-/* Tablet - keep 2 columns */
-@media (min-width: 601px) and (max-width: 1023px) {
-  .config-grid-2 {
-    grid-template-columns: 1fr 1fr;
-    gap: 2.5rem;
-  }
-}
-
-/* Desktop - 2 columns */
-@media (min-width: 1024px) {
-  .config-grid-2 {
-    grid-template-columns: 1fr 1fr;
-    gap: 3rem;
-  }
-}
-
-/* Grid para canciones post-preview - Responsive */
-.songs-voting-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: clamp(0.8rem, 2vw, 1.2rem);
-  width: 100%;
   max-width: 100%;
-  margin: 0 auto;
-  padding: 0 0.5rem;
-  justify-content: center;
+  overflow-wrap: anywhere;
 }
 
-/* Mobile - keep 2 columns con más espaciado */
-@media (max-width: 600px) {
-  .songs-voting-grid,
-  .songs-grid-count-2,
-  .songs-grid-count-3,
-  .songs-grid-count-4,
-  .songs-grid-count-5,
-  .songs-grid-count-6 {
-    grid-template-columns: repeat(2, 1fr) !important;
-    gap: clamp(1.2rem, 2.5vw, 1.4rem) !important;
-    margin-top: 2rem !important;
-  }
-}
-
-/* Tablet - keep 2 columns */
-@media (min-width: 601px) and (max-width: 1023px) {
-  .songs-voting-grid,
-  .songs-grid-count-2,
-  .songs-grid-count-3,
-  .songs-grid-count-4,
-  .songs-grid-count-5,
-  .songs-grid-count-6 {
-    grid-template-columns: repeat(2, 1fr) !important;
-    gap: clamp(0.8rem, 1.5vw, 1rem) !important;
-  }
-}
-
-/* Desktop - Adaptive columns based on song count */
-@media (min-width: 1024px) {
-  .songs-voting-grid {
-    grid-template-columns: repeat(3, 1fr) !important;
-    gap: clamp(0.8rem, 2vw, 1.2rem);
-    max-width: 1200px;
-  }
-
-  /* 2 canciones - 2 cols */
-  .songs-grid-count-2 {
-    grid-template-columns: repeat(2, 1fr) !important;
-  }
-
-  /* 3 canciones - 3 cols */
-  .songs-grid-count-3 {
-    grid-template-columns: repeat(3, 1fr) !important;
-  }
-
-  /* 4 canciones - 4 cols */
-  .songs-grid-count-4 {
-    grid-template-columns: repeat(4, 1fr) !important;
-  }
-
-  /* 5 canciones - 3 cols primera fila, 2 cols centradas segunda fila */
-  .songs-grid-count-5 {
-    grid-template-columns: repeat(6, 1fr) !important;
-    max-width: 1200px !important;
-  }
-  .songs-grid-count-5 > .song-card:nth-child(1) {
-    grid-column: 1 / span 2;
-  }
-  .songs-grid-count-5 > .song-card:nth-child(2) {
-    grid-column: 3 / span 2;
-  }
-  .songs-grid-count-5 > .song-card:nth-child(3) {
-    grid-column: 5 / span 2;
-  }
-  .songs-grid-count-5 > .song-card:nth-child(4) {
-    grid-column: 2 / span 2;
-  }
-  .songs-grid-count-5 > .song-card:nth-child(5) {
-    grid-column: 4 / span 2;
-  }
-  .songs-grid-count-5 > .song-card img {
-    width: clamp(130px, 25vw, 180px) !important;
-    height: clamp(130px, 25vw, 180px) !important;
-  }
-
-  /* 6 canciones - 3 cols, 2 rows */
-  .songs-grid-count-6 {
-    grid-template-columns: repeat(3, 1fr) !important;
-  }
-}
-.artist-grid,
-.selector-grid,
-.genre-grid {
+/* --- Rejilla de votación ------------------------------------------------- *
+   El nº de columnas se controla con la variable --cols, que fijan las
+   clases .songs-grid-count-N. Así se evita la guerra de !important. */
+.songs-voting-grid {
+  --cols: 2;
   display: grid;
-  gap: clamp(0.8rem, 2vw, 1.2rem);
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  gap: var(--space-md);
   width: 100%;
-  max-width: 1300px;
-  margin: 0 auto;
-  padding: 0 clamp(0.5rem, 2vw, 1rem);
+  max-width: 1200px;
+  margin-inline: auto;
+  padding-inline: var(--space-xs);
+  justify-items: center;
 }
 
-/* Tablet - 5 columns */
-@media (min-width: 601px) and (max-width: 1023px) {
-  .artist-grid,
-  .selector-grid,
-  .genre-grid {
-    grid-template-columns: repeat(5, 1fr);
-    gap: clamp(0.8rem, 1.5vw, 1rem);
-  }
+/* Móvil: 2 columnas para todo salvo el duelo (versus), que va a 2 grandes.
+   Con 5-6 canciones las carátulas se encogen pero siguen comparables sin
+   scroll — decisión de diseño, cambiar --cols a 1 si se prefiere mayor tamaño. */
+.songs-grid-count-2 { --cols: 2; }
+.songs-grid-count-3 { --cols: 2; }
+.songs-grid-count-4 { --cols: 2; }
+.songs-grid-count-5 { --cols: 2; }
+.songs-grid-count-6 { --cols: 2; }
+
+@media (min-width: 700px) {
+  .songs-grid-count-3 { --cols: 3; }
+  .songs-grid-count-5 { --cols: 3; }
+  .songs-grid-count-6 { --cols: 3; }
 }
 
-/* Desktop - 5 columns */
 @media (min-width: 1024px) {
-  .artist-grid,
-  .selector-grid,
-  .genre-grid {
-    grid-template-columns: repeat(5, 1fr);
-    gap: clamp(0.8rem, 2vw, 1.2rem);
+  .songs-grid-count-4 { --cols: 4; }
+  .songs-grid-count-5 { --cols: 5; }
+  .songs-grid-count-6 { --cols: 3; }
+}
+
+/* Superposición de reproducción sobre la carátula.
+   Antes solo aparecía con :hover → inalcanzable en táctil.
+   Ahora es visible por defecto y el hover solo la refuerza. */
+.song-preview-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  background: rgba(0, 0, 0, 0.35);
+  opacity: 1;
+  transition: background-color 0.25s var(--ease-out);
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .song-preview-overlay {
+    background: rgba(0, 0, 0, 0.15);
+  }
+  .song-preview-overlay:hover,
+  .song-preview-overlay:focus-within {
+    background: rgba(0, 0, 0, 0.6);
   }
 }
 
-/* Search Results Dropdown - Fix overflow */
+.song-preview-btn {
+  --btn-border: transparent;
+  --btn-bg: rgba(0, 0, 0, 0.35);
+  --btn-bg-hover: rgba(0, 0, 0, 0.55);
+  width: clamp(52px, 15vw, 84px);
+  height: clamp(52px, 15vw, 84px);
+  min-height: 0;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  backdrop-filter: blur(4px);
+}
+
+.song-preview-btn img,
+.song-preview-btn svg {
+  width: 68%;
+  height: 68%;
+  object-fit: contain;
+}
+
+/* Contenedor relativo de la carátula + overlay */
+.song-art {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: clamp(90px, 14vw + 14vh, 260px);
+  max-height: clamp(72px, 8vw + 17.7vh, 260px);
+  margin-inline: auto;
+}
+
+/* Insignia con el recuento de votos */
+.vote-badge {
+  position: absolute;
+  top: var(--space-2xs);
+  right: var(--space-2xs);
+  width: clamp(32px, 8vw, 46px);
+  height: clamp(32px, 8vw, 46px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: #fff;
+  font-family: var(--font-bold);
+  font-weight: 800;
+  font-size: clamp(0.9rem, 2.6vw, 1.2rem);
+  z-index: var(--z-raised);
+}
+
+/* --- Buscador desplegable ------------------------------------------------ */
 .search-dropdown {
   position: absolute;
   top: 100%;
   left: 0;
   right: 0;
-  background: var(--color-bg-card);
-  border: 1px solid rgba(128, 22, 199, 0.3);
-  border-radius: 12px;
-  max-height: 300px;
+  background: rgba(37, 32, 40, 0.6);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  border: 1px solid rgba(128, 22, 199, 0.35);
+  border-radius: var(--radius-md);
+  max-height: min(320px, 45svh);
   overflow-y: auto;
-  overflow-x: hidden;
-  z-index: 100;
+  overscroll-behavior: contain;
+  z-index: var(--z-dropdown);
   margin-top: 8px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
 }
 
 .search-dropdown-item {
-  padding: clamp(0.6rem, 1.5vw, 1rem);
-  border-bottom: 1px solid rgba(128, 22, 199, 0.1);
+  padding: var(--space-sm);
+  border-bottom: 1px solid rgba(128, 22, 199, 0.12);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background 0.2s;
   display: flex;
   align-items: center;
-  gap: 0.8rem;
-  word-break: break-word;
-  white-space: normal;
-  min-height: 50px;
+  gap: var(--space-sm);
+  overflow-wrap: anywhere;
+  min-height: var(--tap);
   width: 100%;
   min-width: 0;
-  overflow: hidden;
 }
 
-.search-dropdown-item:hover {
-  background: rgba(128, 22, 199, 0.15);
+.search-dropdown-item:hover,
+.search-dropdown-item:focus-visible {
+  background: rgba(128, 22, 199, 0.18);
 }
 
 .search-dropdown-item img {
@@ -734,459 +1482,230 @@ button.save:hover:not(:disabled) {
 
 .search-dropdown-item span {
   flex: 1;
-  overflow-wrap: break-word;
-  word-break: break-word;
   min-width: 0;
-  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
-/* Icon Styling */
-.icon-hero {
-  color: var(--color-principal);
-  filter: drop-shadow(0 0 20px rgba(128, 22, 199, 0.6));
-  margin-bottom: clamp(1rem, 2vw, 1.5rem);
-  animation: float 6s ease-in-out infinite;
-}
+/* ==========================================================================
+   9. RESULTADOS DE VOTACIÓN
+   ========================================================================== */
 
-@keyframes float {
-  0% { transform: translateY(0px); }
-  50% { transform: translateY(-10px); }
-  100% { transform: translateY(0px); }
-}
-
-/* Layout Utilities */
-.spacer {
-  flex: 1;
-}
-
-.text-center { text-align: center; }
-.text-small { font-size: 0.9rem; opacity: 0.7; }
-
-/* Custom Scrollbar */
-::-webkit-scrollbar {
-  width: 8px;
-}
-::-webkit-scrollbar-track {
-  background: var(--color-bg); 
-}
-::-webkit-scrollbar-thumb {
-  background: #333; 
-  border-radius: 4px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #555; 
-}
-
-/* Specific Component Overrides */
-/* Header */
-.header-bar {
+.vote-summary {
   width: 100%;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 2rem;
-  padding: 1.5rem 2rem;
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  background: transparent;
-  backdrop-filter: none;
-  z-index: 100;
-  border-bottom: none;
+  margin: var(--space-md) auto;
 }
 
-header {
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 2rem;
-  padding: 0 1rem;
-}
-
-.back-btn {
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 50%;
-  width: 48px;
-  height: 48px;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text);
-  transition: background 0.2s;
-}
-
-.back-btn:hover {
-  background: rgba(255, 255, 255, 0.15);
-  transform: scale(1.05);
-  box-shadow: none; /* remove button shadow */
-}
-
-/* Selector Styles (Artist, Genre, Year, Decade) */
-.selector-container {
+.vote-results-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: var(--space-sm);
   width: 100%;
   max-width: 1400px;
-  margin: 0 auto;
-  padding: clamp(1rem, 3vw, 2rem);
+  margin-inline: auto;
+  justify-items: center;
+  padding-inline: var(--space-xs);
 }
 
-.selector-input {
-  width: 100%;
-  max-width: 600px;
-  padding: clamp(8px, 2vw, 12px) !important;
-  font-size: clamp(0.85rem, 2vw, 1rem) !important;
-  margin: 0 auto clamp(1rem, 3vw, 2rem) auto !important;
-  display: block !important;
-}
-
-.selector-title {
-  font-size: clamp(1.5rem, 5vw, 3rem) !important;
-  margin-bottom: clamp(0.8rem, 2vw, 1.5rem) !important;
-}
-
-.selector-subtitle {
-  font-size: clamp(0.85rem, 2vw, 1rem) !important;
-  margin-bottom: clamp(0.8rem, 2vw, 1.5rem) !important;
-}
-
-/* Vote Results Grid - Responsive Layout */
-.vote-results-grid {
-  display: grid !important;
-  gap: clamp(0.75rem, 1.2vw, 1rem) !important;
-  width: 100% !important;
-  margin: 0 auto !important;
-  justify-items: center !important;
-  padding: 0 clamp(0.5rem, 2vw, 1rem) !important;
-}
-
-/* En pantallas pequeñas (móvil/tablet vertical) - Configuraciones específicas */
-@media (max-width: 768px) {
-  /* Por defecto 2 columnas */
-  .vote-results-grid {
-    grid-template-columns: repeat(2, 1fr) !important;
-    max-width: min(95vw, 600px) !important;
-  }
-
-  /* 1 canción - 1 columna 1 fila */
-  .vote-results-count-1 {
-    grid-template-columns: 1fr !important;
-  }
-
-  /* 2 canciones - 2 columnas 1 fila */
-  .vote-results-count-2 {
-    grid-template-columns: repeat(2, 1fr) !important;
-  }
-
-  /* 3 canciones - 2 columnas arriba + 1 columna centrada abajo */
-  .vote-results-count-3 {
-    grid-template-columns: repeat(2, 1fr) !important;
-  }
-  .vote-results-count-3 > .vote-result-card:nth-child(3) {
-    grid-column: 1 / 2;
-  }
-
-  /* 4 canciones - 2 columnas arriba + 2 columnas abajo */
-  .vote-results-count-4 {
-    grid-template-columns: repeat(2, 1fr) !important;
-  }
-
-  /* 5 canciones - 2 columnas arriba + 2 en medio + 1 centrada abajo */
-  .vote-results-count-5 {
-    grid-template-columns: repeat(2, 1fr) !important;
-  }
-  .vote-results-count-5 > .vote-result-card:nth-child(5) {
-    grid-column: 1 / 2;
-  }
-
-  /* 6 canciones - 3 columnas 2 filas */
-  .vote-results-count-6 {
-    grid-template-columns: repeat(3, 1fr) !important;
-  }
-}
-
-/* En pantallas medianas (tablet horizontal) - Transición */
-@media (min-width: 769px) and (max-width: 1023px) {
-  .vote-results-grid {
-    grid-template-columns: repeat(2, 1fr) !important;
-    max-width: min(95vw, 900px) !important;
-  }
-
-  .vote-results-count-3 {
-    grid-template-columns: repeat(3, 1fr) !important;
-  }
-
-  .vote-results-count-4 {
-    grid-template-columns: repeat(3, 1fr) !important;
-  }
-  .vote-results-count-4 > .vote-result-card:nth-child(4) {
-    grid-column: 2 / 3;
-  }
-
-  .vote-results-count-5 {
-    grid-template-columns: repeat(3, 1fr) !important;
-  }
-  .vote-results-count-5 > .vote-result-card:nth-child(4) {
-    grid-column: 2 / 3;
-  }
-  .vote-results-count-5 > .vote-result-card:nth-child(5) {
-    grid-column: 3 / 4;
-  }
-
-  .vote-results-count-6 {
-    grid-template-columns: repeat(3, 1fr) !important;
-  }
-}
-
-/* En pantallas grandes (desktop) - Configuraciones específicas */
 @media (min-width: 1024px) {
-  /* 1 canción - 1 columna 1 fila */
-  .vote-results-count-1 {
-    grid-template-columns: 1fr !important;
-    max-width: 1400px !important;
-  }
-
-  /* 2 canciones - 2 columnas 1 fila */
-  .vote-results-count-2 {
-    grid-template-columns: repeat(2, 1fr) !important;
-    max-width: 1400px !important;
-  }
-
-  /* 3 canciones - 3 columnas 1 fila */
-  .vote-results-count-3 {
-    grid-template-columns: repeat(3, 1fr) !important;
-    max-width: 1400px !important;
-  }
-
-  /* 4 canciones - 3 columnas arriba + 1 columna centrada abajo */
-  .vote-results-count-4 {
-    grid-template-columns: repeat(6, 1fr) !important;
-    max-width: 1400px !important;
-  }
-  .vote-results-count-4 > .vote-result-card:nth-child(1) {
-    grid-column: 1 / span 2;
-  }
-  .vote-results-count-4 > .vote-result-card:nth-child(2) {
-    grid-column: 3 / span 2;
-  }
-  .vote-results-count-4 > .vote-result-card:nth-child(3) {
-    grid-column: 5 / span 2;
-  }
-  .vote-results-count-4 > .vote-result-card:nth-child(4) {
-    grid-column: 2 / span 2;
-  }
-
-  /* 5 canciones - 3 columnas arriba + 2 columnas centradas abajo */
-  .vote-results-count-5 {
-    grid-template-columns: repeat(6, 1fr) !important;
-    max-width: 1400px !important;
-  }
-  .vote-results-count-5 > .vote-result-card:nth-child(1) {
-    grid-column: 1 / span 2;
-  }
-  .vote-results-count-5 > .vote-result-card:nth-child(2) {
-    grid-column: 3 / span 2;
-  }
-  .vote-results-count-5 > .vote-result-card:nth-child(3) {
-    grid-column: 5 / span 2;
-  }
-  .vote-results-count-5 > .vote-result-card:nth-child(4) {
-    grid-column: 2 / span 2;
-  }
-  .vote-results-count-5 > .vote-result-card:nth-child(5) {
-    grid-column: 4 / span 2;
-  }
-
-  /* 6 canciones - 3 columnas + 3 columnas */
+  /* Con 4+ resultados limitamos a 3 por fila para que no se aplasten */
+  .vote-results-count-4,
+  .vote-results-count-5,
   .vote-results-count-6 {
-    grid-template-columns: repeat(3, 1fr) !important;
-    max-width: 1400px !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
-/* Vote Results Cards - Responsive Layout */
 .vote-result-card {
-  transition: all 0.3s ease;
-  display: grid !important;
-  grid-template-columns: 1fr auto !important;
-  grid-template-rows: auto auto auto !important;
-  gap: clamp(0.6rem, 1vw, 0.9rem) !important;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  width: 100%;
+  max-width: 420px;
+  min-width: 0;
+  background: var(--surface-1);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  padding: var(--space-sm);
+  transition: transform 0.3s var(--ease-out);
+}
+
+.vote-card-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 100%;
+  min-width: 0;
 }
 
 .vote-card-image {
-  grid-column: 1 !important;
-  grid-row: 1 !important;
-  justify-self: center !important;
+  flex: 0 0 auto;
+  position: relative;
 }
 
-.vote-card-info {
-  grid-column: 2 !important;
-  grid-row: 1 / 4 !important;
-  display: flex !important;
-  flex-direction: column !important;
-  padding-left: clamp(0.6rem, 1vw, 0.9rem) !important;
-  border-left: 1px solid rgba(255, 255, 255, 0.1) !important;
+.vote-card-image img {
+  width: clamp(56px, 8vw + 8vh, 100px);
+  aspect-ratio: 1;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+  display: block;
 }
 
-/* Volume Slider Thumb - Reduced 25% */
-.volume-slider::-webkit-slider-thumb {
-  appearance: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--color-principal);
-  cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-}
-
-.volume-slider::-moz-range-thumb {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--color-principal);
-  cursor: pointer;
-  border: none;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-}
-
-/* Song info sizing for mobile */
 .vote-card-song-info {
-  font-size: 0.75;
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
-@media (max-width: 768px) {
-  .vote-card-song-info > div:first-child {
-    font-size: clamp(0.52rem, 1.125vw, 0.71rem) !important;
-  }
-
-  .vote-card-song-info > div:last-child {
-    font-size: clamp(0.45rem, 0.75vw, 0.56rem) !important;
-  }
-}
-
-/* Vote bar and percentage visibility */
+/* Estadística de votos: gruesa, a lo ancho de toda la tarjeta, con el %
+   y el nº de votos superpuestos. Antes era una línea de 3-8px apretada
+   en una columna estrecha junto a los avatares — casi invisible. */
 .vote-bar {
-  display: flex !important;
-}
-
-.vote-percentage {
-  display: none !important;
-}
-
-@media (max-width: 768px) {
-  .vote-bar {
-    display: none !important;
-  }
-
-  .vote-percentage {
-    display: block !important;
-  }
-
-  .vote-result-card {
-    width: clamp(185px, 29.6vw, 388px) !important;
-    min-height: auto !important;
-  }
-}
-
-.selector-grid {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: clamp(0.8rem, 1.5vw, 1.5rem);
+  position: relative;
   width: 100%;
-  max-width: min(95vw, 1300px);
-  margin: 0 auto;
-  padding: 0 clamp(0.5rem, 1.5vw, 1rem);
+  height: clamp(26px, 3.4vw, 34px);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
 }
 
-.selector-item {
-  padding: clamp(0.6rem, 2vw, 1.2rem) !important;
-  font-size: clamp(0.75rem, 2vw, 0.95rem) !important;
-  min-height: clamp(80px, 22vw, 130px);
+.vote-bar__fill {
+  height: 100%;
+  width: 0%;
+  border-radius: var(--radius-pill);
 }
 
-.selector-item img {
-  width: clamp(40px, 10vw, 70px) !important;
-  height: clamp(40px, 10vw, 70px) !important;
-}
-
-/* Range Sliders */
-.range-container {
-  width: 100%;
-  margin: 2rem 0;
-  padding: 0 1rem;
-}
-
-.range-labels {
+.vote-bar__label {
+  position: absolute;
+  inset: 0;
   display: flex;
-  justify-content: space-between;
-  margin-top: 1rem;
-  font-family: var(--font-bold);
-  font-size: 0.9rem;
-  color: rgba(255,255,255,0.6);
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: clamp(0.8rem, 1.8vw, 0.95rem);
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 
-input[type=range] {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%; 
-  background: transparent; 
-}
-
-input[type=range]::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  height: 28px;
-  width: 28px;
-  border-radius: 50%;
-  background: var(--color-principal);
-  cursor: pointer;
-  margin-top: -12px; 
-  box-shadow: 0 0 10px rgba(128, 22, 199, 0.8);
-  border: 3px solid #fff;
-  transition: transform 0.1s;
-}
-
-input[type=range]::-webkit-slider-thumb:hover {
-  transform: scale(1.1);
-}
-
-input[type=range]::-webkit-slider-runnable-track {
+.vote-card-avatars {
   width: 100%;
-  height: 6px;
-  cursor: pointer;
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 3px;
 }
 
-/* Mobile-only adjustments for VersusSelect and grids */
-@media (max-width: 600px) {
-  /* Reduce padding in selector items (artist/genre cards) for more width */
-  .selector-item {
-    padding: clamp(0.3rem, 1.5vw, 0.6rem) !important;
-    min-height: clamp(60px, 18vw, 90px);
-  }
-  
-  .selector-item img {
-    width: clamp(30px, 8vw, 50px) !important;
-    height: clamp(30px, 8vw, 50px) !important;
-  }
-  
-  /* 4 columns x 5 rows layout on mobile */
-  .artist-grid,
-  .selector-grid,
-  .genre-grid {
-    grid-template-columns: repeat(4, 1fr);
-    gap: clamp(0.4rem, 1vw, 0.6rem);
-    padding: 0 clamp(0.2rem, 0.8vw, 0.4rem);
-  }
-  
-  /* Make vote-summary full width and single column on mobile */
-  .vote-summary {
-    grid-template-columns: 1fr;
-    gap: 1rem;
-    width: 100%;
-    max-width: 100% !important;
-    margin: 1rem auto;
+/* Temporizador */
+.timer {
+  font-size: clamp(2rem, 6vw, 3rem);
+  font-weight: bold;
+  color: var(--color-principal);
+  text-align: center;
+  margin: var(--space-lg) 0;
+  padding: var(--space-sm);
+  border-radius: var(--radius-sm);
+  background: rgba(128, 22, 199, 0.1);
+}
+
+.timer.warning {
+  color: var(--color-eliminate);
+  animation: pulse 0.5s ease-in-out infinite;
+}
+
+/* ==========================================================================
+   10. UTILIDADES Y ANIMACIONES
+   ========================================================================== */
+
+/* Aviso de "sin servidor": fijo arriba, por encima del header */
+.connection-banner {
+  position: fixed;
+  top: max(var(--space-xs), env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-modal);
+
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+
+  max-width: calc(100vw - var(--space-lg));
+  padding: var(--space-2xs) var(--space-md);
+  border-radius: var(--radius-pill);
+
+  background: rgba(250, 86, 73, 0.16);
+  border: 1px solid var(--color-eliminate);
+  backdrop-filter: blur(10px);
+
+  font-family: var(--font-bold);
+  font-size: clamp(0.68rem, 1.8vw, 0.8rem);
+  font-weight: 700;
+  color: var(--color-eliminate);
+  text-align: center;
+}
+
+.connection-banner__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-eliminate);
+  flex: 0 0 auto;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.full-width { width: 100%; }
+.spacer { flex: 1; }
+.text-center { text-align: center; }
+.text-small { font-size: 0.9rem; opacity: 0.7; }
+
+.config-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: var(--space-lg);
+  margin-bottom: var(--space-md);
+  width: 100%;
+}
+
+.icon-hero {
+  color: var(--color-principal);
+  filter: drop-shadow(0 0 20px rgba(128, 22, 199, 0.6));
+  margin-bottom: var(--space-md);
+  animation: float 6s ease-in-out infinite;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 8px; }
+::-webkit-scrollbar-track { background: var(--color-bg); }
+::-webkit-scrollbar-thumb { background: #3a3340; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #555; }
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+
+/* Respeta la preferencia del sistema de reducir el movimiento */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

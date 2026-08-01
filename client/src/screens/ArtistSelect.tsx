@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { socket } from '../socket';
-import Header from '../components/Header';
 
 interface Artist {
   name: string;
@@ -9,10 +8,9 @@ interface Artist {
 
 interface ArtistSelectProps {
   onSelect: (artist: string) => void;
-  onBack?: () => void;
 }
 
-export default function ArtistSelect({ onSelect, onBack }: ArtistSelectProps) {
+export default function ArtistSelect({ onSelect }: ArtistSelectProps) {
   const [topArtists, setTopArtists] = useState<Artist[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Artist[]>([]);
@@ -46,27 +44,16 @@ export default function ArtistSelect({ onSelect, onBack }: ArtistSelectProps) {
 
   return (
     <>
-      <Header onBack={onBack} showBackButton={!!onBack} />
-      <div style={{ width: '100%', maxWidth: '1400px', margin: '0 auto', padding: 'clamp(1rem, 3vw, 2rem)', overflowX: 'hidden' }}>
-        <h1 style={{ marginBottom: 'clamp(0.8rem, 2vw, 1.5rem)', fontSize: 'clamp(1.5rem, 5vw, 3rem)' }}>SELECCIONA UN ARTISTA</h1>
+      <div className="selector-container">
+        <h1 className="selector-title">SELECCIONA UN ARTISTA</h1>
 
         <input
           type="text"
           placeholder="Buscar artista..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          style={{
-            width: '100%',
-            maxWidth: '600px',
-            padding: 'clamp(8px, 2vw, 12px)',
-            fontSize: 'clamp(0.85rem, 2vw, 1rem)',
-            borderRadius: '10px',
-            border: '2px solid rgba(255, 255, 255, 0.3)',
-            background: 'rgba(255, 255, 255, 0.1)',
-            color: 'white',
-            display: 'block',
-            margin: '0 auto clamp(1rem, 3vw, 2rem) auto'
-          }}
+          className="selector-input"
+          aria-label="Buscar artista"
         />
 
         {isSearching && (
@@ -84,47 +71,19 @@ export default function ArtistSelect({ onSelect, onBack }: ArtistSelectProps) {
                   type="button"
                   key={artist.name}
                   onClick={() => onSelect(artist.name)}
-                  style={{
-                    padding: 'clamp(0.6rem, 1.5vw, 1rem) clamp(0.5rem, 1.5vw, 0.8rem)',
-                    fontSize: 'clamp(0.7rem, 2vw, 0.85rem)',
-                    background: 'rgba(128, 22, 199, 0.08)',
-                    border: '1px solid rgba(128, 22, 199, 0.15)',
-                    borderRadius: '14px',
-                    color: 'white',
-                    cursor: 'pointer',
-                    transition: 'all 0.3s',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: 'clamp(0.3rem, 1vw, 0.6rem)',
-                    overflow: 'hidden',
-                    minHeight: 'clamp(100px, 25vw, 140px)',
-                    justifyContent: 'flex-end',
-                  }}
-                  onMouseEnter={(e) => {
-                    (e.currentTarget as HTMLButtonElement).style.borderColor = 'rgba(128, 22, 199, 0.5)';
-                    (e.currentTarget as HTMLButtonElement).style.background = 'rgba(128, 22, 199, 0.15)';
-                    (e.currentTarget as HTMLButtonElement).style.transform = 'translateY(-3px)';
-                  }}
-                  onMouseLeave={(e) => {
-                    (e.currentTarget as HTMLButtonElement).style.borderColor = 'rgba(128, 22, 199, 0.15)';
-                    (e.currentTarget as HTMLButtonElement).style.background = 'rgba(128, 22, 199, 0.08)';
-                    (e.currentTarget as HTMLButtonElement).style.transform = 'translateY(0)';
-                  }}
+                  className="btn btn--tile"
                 >
                   {artist.image && (
-                    <img 
-                      src={artist.image} 
-                      alt={artist.name}
-                      style={{
-                        width: 'clamp(50px, 12vw, 80px)',
-                        height: 'clamp(50px, 12vw, 80px)',
-                        borderRadius: '50%',
-                        objectFit: 'cover',
-                      }}
+                    <img
+                      src={artist.image}
+                      alt=""
+                      aria-hidden="true"
+                      width={80}
+                      height={80}
+                      style={{ borderRadius: '50%' }}
                     />
                   )}
-                  <span style={{ fontSize: 'clamp(0.65rem, 1.8vw, 0.8rem)', textAlign: 'center', wordBreak: 'break-word', fontWeight: 600, maxWidth: '100%' }}>{artist.name}</span>
+                  <span>{artist.name}</span>
                 </button>
               ))}
             </div>

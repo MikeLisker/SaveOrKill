@@ -1,4 +1,7 @@
-import Header from '../components/Header';
+import { useEffect, useRef } from 'react';
+import gsap from 'gsap';
+import { Calendar } from 'lucide-react';
+import SpotifyButton from '../components/SpotifyButton';
 import type { Round, Player, Vote } from '../types';
 
 interface VoteResultsProps {
@@ -52,143 +55,107 @@ export default function VoteResults({ round, votes, players, isHost, totalRounds
     return 'var(--color-eliminate)'; // Rojo - se elimina
   };
 
+  // Barras de voto: arrancan en 0 y se llenan hasta su % real al revelar los
+  // resultados, en cascada de la más votada a la menos (más claro que un
+  // simple `transition: width` porque marca "esto es lo que acaba de pasar").
+  const barRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  useEffect(() => {
+    const ranked = [...songsWithVotes].sort((a: any, b: any) => b.voters.length - a.voters.length);
+    const tweens = ranked.map((item: any, index: number) => {
+      const el = barRefs.current[item.song.id];
+      if (!el) return null;
+      const pct = votes.length > 0 ? (item.voters.length / votes.length) * 100 : 0;
+      return gsap.fromTo(
+        el,
+        { width: '0%' },
+        { width: `${pct}%`, duration: 0.7, delay: index * 0.08, ease: 'power3.out' }
+      );
+    });
+    return () => tweens.forEach((t) => t?.kill());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [round.roundNumber]);
+
   return (
     <>
-      <Header showBackButton={false} />
       <h1 style={{ fontSize: 'clamp(1.5rem, 5vw, 2.5rem)', marginBottom: 'clamp(0.3rem, 1vw, 0.5rem)' }}>Resultados - Ronda {round.roundNumber}</h1>
       {round.yearLabel && (
         <div style={{
-          display: 'inline-block',
-          background: 'linear-gradient(135deg, #6c63ff, #ff6584)',
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 'clamp(0.3rem, 0.8vw, 0.5rem)',
+          background: 'linear-gradient(135deg, var(--color-principal-dark), var(--color-principal))',
           color: '#fff',
-          borderRadius: 'clamp(20px, 3vw, 30px)',
+          borderRadius: 'var(--radius-pill)',
           padding: 'clamp(0.4rem, 1vw, 0.8rem) clamp(1rem, 2vw, 1.5rem)',
           fontSize: 'clamp(0.85rem, 2.5vw, 1.1rem)',
           fontWeight: 700,
           letterSpacing: 'clamp(1px, 0.3vw, 2px)',
           marginBottom: 'clamp(0.8rem, 1.5vw, 1.2rem)',
-          boxShadow: '0 4px 16px rgba(108,99,255,0.3)',
+          boxShadow: '0 4px 16px rgba(128, 22, 199, 0.4)',
         }}>
-          📅 {round.yearLabel}
+          <Calendar size={18} aria-hidden="true" /> {round.yearLabel}
         </div>
       )}
 
-      <div className="vote-summary" style={{ marginBottom: '1.5rem', maxWidth: 'min(95vw, 2750px)', margin: '1.5rem auto 1.5rem auto' }}>
+      <div className="vote-summary">
         {songsWithVotes.length > 0 ? (
-          <div className={`vote-results-grid vote-results-count-${songsWithVotes.length}`} style={{ 
-            display: 'grid',
-            gap: 'clamp(0.75rem, 1.2vw, 1rem)', 
-            width: '100%',
-            maxWidth: 'min(95vw, 1400px)',
-            margin: '0 auto',
-            justifyItems: 'center',
-            padding: '0 clamp(0.5rem, 2vw, 1rem)'
-          }}>
+          <div className={`vote-results-grid vote-results-count-${songsWithVotes.length}`}>
             {songsWithVotes
               .sort((a: any, b: any) => b.voters.length - a.voters.length)
-              .map((item: any, index: number) => {
+              .map((item: any) => {
                 const count = item.voters.length;
                 const percentage = votes.length > 0 ? (count / votes.length) * 100 : 0;
                 const barColor = getSongColor(item.voters);
-                
-                // Calcular si este item debe estar centrado (para layouts 4-5 canciones)
-                const totalSongs = songsWithVotes.length;
-                const lastRowItems = totalSongs % 3;
-                const isLastRow = index >= totalSongs - lastRowItems && lastRowItems > 0 && lastRowItems < 3;
-                
+
                 return (
-                  <div key={item.song.id} className="vote-result-card" style={{
-                    display: 'grid',
-                    gridTemplateColumns: '1fr auto',
-                    gridTemplateRows: 'auto auto auto',
-                    gap: 'clamp(0.6rem, 1vw, 0.9rem)',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid rgba(255, 255, 255, 0.1)',
-                    borderRadius: 'clamp(8px, 1.5vw, 12px)',
-                    padding: 'clamp(0.85rem, 1.1vw, 1.2rem)',
-                    width: 'clamp(200px, 32vw, 420px)',
-                    minHeight: 'auto',
-                    ...(isLastRow && { gridColumn: 'auto' })
-                  }}>
-                    {/* Imagen - Col 1, Row 1 */}
-                    <div className="vote-card-image" style={{
-                      gridColumn: 1,
-                      gridRow: 1,
-                      justifySelf: 'center'
-                    }}>
-                      <img 
-                        src={item.song.albumArt} 
-                        alt={item.song.name}
+                  <div key={item.song.id} className="vote-result-card">
+                    <div className="vote-card-top">
+                      <div className="vote-card-image">
+                        <img
+                          src={item.song.albumArt}
+                          alt={item.song.name}
+                        />
+                        {/* Última oportunidad de quedarse la canción: anclado
+                            a la esquina superior izquierda de la portada. */}
+                        <SpotifyButton
+                          name={item.song.name}
+                          artist={item.song.artist}
+                          isrc={item.song.isrc}
+                          variant="icon"
+                          className="song-corner-spotify"
+                        />
+                      </div>
+
+                      <div className="vote-card-song-info">
+                        <div style={{ fontWeight: 700, fontSize: 'clamp(0.75rem, 1.6vw, 0.95rem)', marginBottom: 'clamp(0.05rem, 0.15vw, 0.1rem)', wordBreak: 'break-word', lineHeight: '1.2', color: '#fbf4fe' }}>
+                          {item.song.name}
+                        </div>
+                        <div style={{ fontSize: 'clamp(0.65rem, 1.1vw, 0.8rem)', opacity: 0.75, fontWeight: 500 }}>
+                          {item.song.artist}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Barra de progreso, gruesa y a lo ancho de la tarjeta, con el %
+                        y el nº de votos superpuestos (antes era una línea de 3-8px
+                        apretada junto a los avatares, casi invisible). */}
+                    <div className="vote-bar">
+                      <div
+                        ref={(el) => { barRefs.current[item.song.id] = el; }}
+                        className="vote-bar__fill"
                         style={{
-                          width: 'clamp(90px, 15vw, 165px)',
-                          aspectRatio: '1',
-                          borderRadius: '6px',
-                          objectFit: 'cover',
-                          boxShadow: '0 6px 20px rgba(0,0,0,0.3)',
-                          display: 'block'
+                          backgroundColor: barColor,
+                          boxShadow: `0 0 14px ${barColor === 'var(--color-save)' ? 'rgba(139, 255, 98, 0.7)' : 'rgba(250, 86, 73, 0.7)'}`
                         }}
                       />
-                    </div>
-                    
-                    {/* Info (Nombre + Artista) - Col 1, Row 2 */}
-                    <div className="vote-card-song-info" style={{ 
-                      gridColumn: 1, 
-                      gridRow: 2,
-                      textAlign: 'center', 
-                      width: '100%'
-                    }}>
-                      <div style={{ fontWeight: 700, fontSize: 'clamp(0.7rem, 1.5vw, 0.95rem)', marginBottom: 'clamp(0.05rem, 0.15vw, 0.1rem)', wordBreak: 'break-word', lineHeight: '1.2', color: '#fbf4fe' }}>
-                        {item.song.name}
-                      </div>
-                      <div style={{ fontSize: 'clamp(0.6rem, 1vw, 0.75rem)', opacity: 0.75, fontWeight: 500 }}>
-                        {item.song.artist}
-                      </div>
+                      <span className="vote-bar__label">
+                        {Math.round(percentage)}% · {count} voto{count === 1 ? '' : 's'}
+                      </span>
                     </div>
 
-                    {/* Barra + Votos + Avatares - Col 2, Rows 1-3 */}
-                    <div className="vote-card-info" style={{
-                      gridColumn: 2,
-                      gridRow: '1 / 4',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 'clamp(0.4rem, 0.6vw, 0.6rem)',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      paddingLeft: 'clamp(0.6rem, 1vw, 0.9rem)',
-                      borderLeft: '1px solid rgba(255, 255, 255, 0.1)'
-                    }}>
-                      {/* Barra de progreso horizontal - Solo en desktop */}
-                      <div className="vote-bar" style={{
-                        width: 'clamp(60px, 10vw, 150px)',
-                        height: 'clamp(3px, 0.5vw, 8px)',
-                        display: 'flex',
-                        background: 'rgba(255, 255, 255, 0.1)',
-                        borderRadius: '3px',
-                        overflow: 'hidden',
-                        border: '1px solid rgba(255, 255, 255, 0.15)'
-                      }}>
-                        <div style={{
-                          width: `${percentage}%`,
-                          height: '100%',
-                          background: barColor,
-                          transition: 'width 0.3s ease',
-                          boxShadow: `0 0 10px ${barColor === 'var(--color-save)' ? 'rgba(139, 255, 98, 0.6)' : 'rgba(250, 86, 73, 0.6)'}`
-                        }} />
-                      </div>
-
-                      {/* Porcentaje en formato texto - Solo en mobile */}
-                      <div className="vote-percentage" style={{ fontSize: 'clamp(0.65rem, 1.2vw, 0.85rem)', fontWeight: 'bold', color: barColor, textAlign: 'center', whiteSpace: 'nowrap', display: 'none' }}>
-                        {Math.round(percentage)}%
-                      </div>
-
-                      {/* Número de votos */}
-                      <div style={{ fontSize: 'clamp(0.65rem, 1.2vw, 0.85rem)', fontWeight: 'bold', color: barColor, textAlign: 'center', whiteSpace: 'nowrap' }}>
-                        {count} votos
-                      </div>
-
-                      {/* Avatares de votantes */}
-                      <div style={{ 
-                        width: '100%',
+                    {/* Avatares de votantes */}
+                    <div className="vote-card-avatars" style={{
                         display: item.voters.length >= 8 ? 'flex' : 'grid',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -272,7 +239,6 @@ export default function VoteResults({ round, votes, players, isHost, totalRounds
                           })
                         )}
                       </div>
-                    </div>
                   </div>
                 );
               })}
@@ -285,19 +251,14 @@ export default function VoteResults({ round, votes, players, isHost, totalRounds
       </div>
 
       {isHost && (
-        <div style={{ marginTop: 'clamp(0.8rem, 1.2vw, 1rem)', width: '100%', display: 'grid', gridTemplateColumns: round.roundNumber === totalRounds ? '1fr' : '1fr 1fr', gap: 'clamp(0.6rem, 1vw, 0.8rem)' }}>
+        <div className="btn-row" style={{ marginTop: 'var(--space-md)', maxWidth: 600, marginInline: 'auto' }}>
           {round.roundNumber < totalRounds && (
-            <button type="button" className="primary" onClick={onNextRound} style={{ fontSize: 'clamp(0.7rem, 2vw, 0.85rem)', padding: 'clamp(0.6rem, 1vw, 0.8rem)', fontWeight: 'bold' }}>
+            <button type="button" className="btn btn--primary" onClick={onNextRound}>
               Siguiente Ronda
             </button>
           )}
           {onEndGame && (
-            <button 
-              type="button"
-              className="eliminate" 
-              onClick={onEndGame} 
-              style={{ fontSize: 'clamp(0.7rem, 2vw, 0.85rem)', padding: 'clamp(0.6rem, 1vw, 0.8rem)', fontWeight: 'bold' }}
-            >
+            <button type="button" className="btn btn--secondary" onClick={onEndGame}>
               Acabar Partida
             </button>
           )}

@@ -63,13 +63,12 @@ export default function SongsPerRoundSelect({ onSelect, onBack }: SongsPerRoundS
             max={MAX_SONGS}
             value={songCount}
             onChange={handleSliderChange}
+            aria-label="Canciones por ronda"
             style={{
               position: 'relative',
               width: '100%',
-              height: '8px',
-              zIndex: 5,
+              zIndex: 'var(--z-raised)',
               cursor: 'pointer',
-              appearance: 'none',
               background: 'transparent'
             }}
             className="dual-range-slider"
@@ -81,11 +80,7 @@ export default function SongsPerRoundSelect({ onSelect, onBack }: SongsPerRoundS
           <span>{MAX_SONGS}</span>
         </div>
 
-        <button 
-          className="primary"
-          onClick={handleConfirm}
-          style={{ fontSize: '1.1rem', padding: '1rem 2rem' }}
-        >
+        <button type="button" className="btn btn--primary btn--lg btn--block" onClick={handleConfirm}>
           Confirmar
         </button>
       </div>

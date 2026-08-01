@@ -218,6 +218,7 @@ async function searchItunesByYear(year: number, limit: number): Promise<Song[]> 
           previewUrl: item.previewUrl,
           albumArt: item.artworkUrl100?.replace('100x100bb', '600x600bb') || '',
           spotifyUrl: item.trackViewUrl || '',
+          isrc: undefined,
           releaseYear: year,
         });
       }
@@ -825,6 +826,7 @@ async function getArtistTracksHybrid(artistId: number, artistName: string, limit
           previewUrl: track.preview,
           albumArt: track.album?.cover_big || track.album?.cover_medium || track.album?.cover || '',
           spotifyUrl: track.link || '',
+          isrc: track.isrc,
           albumName: track.album?.title,
         });
       }
@@ -894,6 +896,7 @@ async function getAllTracksFromArtistAlbums(artistId: number, artistName: string
               previewUrl: track.preview,
               albumArt: album?.cover_big || album?.cover_medium || album?.cover || track.album?.cover_big || '',
               spotifyUrl: track.link || '',
+          isrc: track.isrc,
               albumName: album?.title,
             }));
 
@@ -1308,6 +1311,7 @@ export async function searchByYear(year: number, limit: number = 100): Promise<S
           previewUrl: track.preview,
           albumArt: track.album?.cover_big || track.album?.cover_medium || track.album?.cover || '',
           spotifyUrl: track.link,
+          isrc: track.isrc,
         }));
 
       console.log(
@@ -1359,6 +1363,7 @@ export async function searchByDecade(startYear: number, endYear: number, limit: 
                 track.album?.cover ||
                 '',
               spotifyUrl: track.link,
+          isrc: track.isrc,
             }));
           
           allSongs.push(...yearTracks);
@@ -1400,6 +1405,7 @@ export async function getTopTracks(limit: number = 20): Promise<Song[]> {
         previewUrl: track.preview,
         albumArt: track.album?.cover_big || track.album?.cover_medium || track.album?.cover || '',
         spotifyUrl: track.link,
+          isrc: track.isrc,
       }));
 
     console.log(`Found ${tracks.length} top tracks`);

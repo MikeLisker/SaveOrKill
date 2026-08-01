@@ -4,7 +4,10 @@ export interface Song {
   artist: string;
   previewUrl: string | null;
   albumArt: string;
+  /** OJO: para canciones de Deezer aquí va el enlace de DEEZER, no de Spotify. */
   spotifyUrl: string;
+  /** Código ISRC: identifica la grabación exacta al buscarla en Spotify. */
+  isrc?: string;
   releaseYear?: number;
   albumName?: string;
 }

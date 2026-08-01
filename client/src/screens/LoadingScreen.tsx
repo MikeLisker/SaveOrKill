@@ -1,13 +1,11 @@
 import { useState, useEffect } from 'react';
-import Header from '../components/Header';
 import { Loader } from 'lucide-react';
 
 interface LoadingScreenProps {
-  onBack?: () => void;
   progress?: { loaded: number; total: number } | null;
 }
 
-export default function LoadingScreen({ onBack, progress }: LoadingScreenProps) {
+export default function LoadingScreen({ progress }: LoadingScreenProps) {
   const [fakeProgress, setFakeProgress] = useState(0);
   const [realProgressReceived, setRealProgressReceived] = useState(false);
 
@@ -43,8 +41,6 @@ export default function LoadingScreen({ onBack, progress }: LoadingScreenProps) 
 
   return (
     <div className="screen-container">
-      <Header onBack={onBack} showBackButton={false} />
-      
       <div className="card" style={{ alignItems: 'center', textAlign: 'center', padding: '3rem 2rem' }}>
         <div style={{ position: 'relative', marginBottom: '2rem' }}>
           <Loader 

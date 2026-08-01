@@ -1,5 +1,6 @@
-import { useState, useEffect, useRef } from 'react';
-import { ChevronLeft, Volume2, VolumeX } from 'lucide-react';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import gsap from 'gsap';
+import { ChevronLeft, Volume1, Volume2, VolumeX } from 'lucide-react';
 
 interface HeaderProps {
   onBack?: () => void;
@@ -7,142 +8,171 @@ interface HeaderProps {
   showVolume?: boolean;
 }
 
+const VOLUME_KEY = 'musicVolume';
+const MUTE_KEY = 'musicMuted';
+const LONG_PRESS_MS = 350;
+
 export default function Header({ onBack, showBackButton = true, showVolume = true }: HeaderProps) {
   const [volume, setVolume] = useState(() => {
-    const saved = localStorage.getItem('musicVolume');
-    return saved ? parseInt(saved) : 50;
+    const saved = localStorage.getItem(VOLUME_KEY);
+    const parsed = saved ? parseInt(saved, 10) : NaN;
+    return Number.isFinite(parsed) ? Math.min(100, Math.max(0, parsed)) : 100;
   });
-  const [isMuted, setIsMuted] = useState(false);
-  const [showVolumeSlider, setShowVolumeSlider] = useState(false);
-  const volumeRef = useRef<HTMLDivElement>(null);
+  const [isMuted, setIsMuted] = useState(() => localStorage.getItem(MUTE_KEY) === 'true');
+  const [showBar, setShowBar] = useState(false);
 
-  useEffect(() => {
-    const savedVolume = localStorage.getItem('musicVolume');
-    if (savedVolume) {
-      const vol = parseInt(savedVolume);
-      setVolume(vol);
-      applyVolume(vol);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const hideTimer = useRef<number | null>(null);
+  const pressTimer = useRef<number | null>(null);
+  const longPressed = useRef(false);
+
+  // Apertura con resorte via gsap en vez del keyframe CSS anterior.
+  // useLayoutEffect (no useEffect) para fijar el estado inicial antes del
+  // primer pintado y que no se vea un parpadeo a opacidad completa.
+  useLayoutEffect(() => {
+    if (showBar && barRef.current) {
+      gsap.fromTo(
+        barRef.current,
+        { opacity: 0, scale: 0.9, y: -8 },
+        { opacity: 1, scale: 1, y: 0, duration: 0.35, ease: 'back.out(1.7)' }
+      );
     }
-  }, []);
+  }, [showBar]);
+
+  const hasHover = () => window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+  // Aplicar volumen y silencio a todo el audio de la página.
+  useEffect(() => {
+    document.querySelectorAll('audio').forEach((audio) => {
+      audio.volume = Math.min(1, Math.max(0, volume / 100));
+      audio.muted = isMuted;
+    });
+    localStorage.setItem(VOLUME_KEY, volume.toString());
+    localStorage.setItem(MUTE_KEY, isMuted ? 'true' : 'false');
+  }, [volume, isMuted]);
+
+  // Cerrar la barra al tocar fuera o con Escape.
+  useEffect(() => {
+    if (!showBar) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) setShowBar(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => e.key === 'Escape' && setShowBar(false);
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showBar]);
 
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (volumeRef.current && !volumeRef.current.contains(event.target as Node)) {
-        setShowVolumeSlider(false);
-      }
+    return () => {
+      if (hideTimer.current) window.clearTimeout(hideTimer.current);
+      if (pressTimer.current) window.clearTimeout(pressTimer.current);
     };
-
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const applyVolume = (vol: number) => {
-    const audioElements = document.querySelectorAll('audio');
-    audioElements.forEach(audio => {
-      audio.volume = vol / 100;
-    });
-    localStorage.setItem('musicVolume', vol.toString());
+  const openBar = () => {
+    if (hideTimer.current) window.clearTimeout(hideTimer.current);
+    setShowBar(true);
+  };
+  const scheduleHide = () => {
+    if (hideTimer.current) window.clearTimeout(hideTimer.current);
+    hideTimer.current = window.setTimeout(() => setShowBar(false), 350);
+  };
+
+  // Móvil: mantener pulsado abre la barra en vez de silenciar.
+  const startPress = () => {
+    longPressed.current = false;
+    if (hasHover()) return;
+    pressTimer.current = window.setTimeout(() => {
+      longPressed.current = true;
+      openBar();
+    }, LONG_PRESS_MS);
+  };
+  const endPress = () => {
+    if (pressTimer.current) {
+      window.clearTimeout(pressTimer.current);
+      pressTimer.current = null;
+    }
+  };
+
+  const handleClick = () => {
+    if (longPressed.current) {
+      longPressed.current = false; // venimos de abrir la barra: no silenciar
+      return;
+    }
+    // Primer toque: mostrar la barra para elegir el volumen (antes silenciaba
+    // directo, así que en móvil —sin hover— nunca se veía el control).
+    // Con la barra ya abierta, un segundo toque sobre el icono silencia.
+    if (!showBar) {
+      openBar();
+      return;
+    }
+    setIsMuted((m) => !m);
   };
 
   const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const newVolume = parseInt(e.target.value);
-    setVolume(newVolume);
-    applyVolume(newVolume);
-    if (newVolume > 0) setIsMuted(false);
+    const value = parseInt(e.target.value, 10);
+    setVolume(value);
+    if (value > 0 && isMuted) setIsMuted(false); // mover la barra reactiva el sonido
   };
 
-  const toggleMute = () => {
-    if (isMuted) {
-      applyVolume(volume);
-      setIsMuted(false);
-    } else {
-      setIsMuted(true);
-      applyVolume(0);
-    }
-  };
+  const silenced = isMuted || volume === 0;
+  const Icon = silenced ? VolumeX : volume < 50 ? Volume1 : Volume2;
 
   return (
     <header className="header-bar">
       {showBackButton && onBack ? (
-        <button type="button" onClick={onBack} className="back-btn" aria-label="Volver">
-          <ChevronLeft size={32} />
+        <button type="button" onClick={onBack} className="btn back-btn" aria-label="Volver">
+          <ChevronLeft size={26} />
         </button>
       ) : (
-        <div style={{ width: 48 }}></div> 
+        <div aria-hidden="true" style={{ width: 'var(--tap)' }} />
       )}
 
+      {/* Sonido: clic en el icono silencia. La barra de volumen aparece al
+          pasar el ratón (escritorio) o al mantener pulsado (móvil). */}
       {showVolume && (
-        <div 
-          ref={volumeRef}
-          className="volume-wrapper"
-          style={{ position: 'relative', display: 'flex', alignItems: 'center' }}
+        <div
+          ref={wrapperRef}
+          className="sound"
+          onMouseEnter={() => hasHover() && openBar()}
+          onMouseLeave={() => hasHover() && scheduleHide()}
         >
-          {showVolumeSlider && (
-            <div style={{
-              position: 'absolute',
-              right: '60px',
-              background: 'rgba(30, 25, 33, 0.95)',
-              padding: '12px 16px',
-              borderRadius: '12px',
-              width: '240px',
-              backdropFilter: 'blur(10px)',
-              border: '1px solid rgba(255,255,255,0.1)',
-              boxShadow: '0 4px 20px rgba(0,0,0,0.5)',
-              display: 'flex',
-              alignItems: 'center',
-              zIndex: 1000
-            }}>
-              <button
-                type="button"
-                onClick={toggleMute}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  padding: 0,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  marginRight: 12,
-                  minWidth: 2,
-                  width: '30px',
-                  color: isMuted || volume === 0 ? 'rgba(255, 100, 100, 0.8)' : 'rgba(255,255,255,0.5)',
-                  transition: 'all 0.2s'
-                }}
-              >
-                {isMuted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
-              </button>
+          <button
+            type="button"
+            onClick={handleClick}
+            onPointerDown={startPress}
+            onPointerUp={endPress}
+            onPointerCancel={endPress}
+            className={`btn sound-btn ${silenced ? 'is-muted' : ''}`}
+            aria-label={isMuted ? 'Activar sonido' : 'Silenciar'}
+            aria-pressed={isMuted}
+            title={isMuted ? 'Activar sonido' : `Silenciar · volumen ${volume}%`}
+          >
+            <Icon size={22} />
+          </button>
+
+          {showBar && (
+            <div className="sound__bar" ref={barRef}>
               <input
                 type="range"
                 min="0"
                 max="100"
+                step="1"
                 value={isMuted ? 0 : volume}
                 onChange={handleVolumeChange}
-                className="volume-slider"
-                style={{ width: '100%', cursor: 'pointer', height: '6px' }}
+                className={`sound__range ${silenced ? 'is-muted' : ''}`}
+                style={{ ['--pct' as string]: `${isMuted ? 0 : volume}%` }}
+                aria-label="Volumen"
+                aria-valuetext={isMuted ? 'Silenciado' : `${volume} por ciento`}
               />
+              <span className="sound__pct" aria-hidden="true">{isMuted ? 0 : volume}%</span>
             </div>
           )}
-          <button 
-            type="button"
-            onClick={() => setShowVolumeSlider(!showVolumeSlider)} 
-            style={{ 
-              width: '48px', 
-              height: '48px', 
-              borderRadius: '50%', 
-              padding: 0,
-              display: 'flex', 
-              alignItems: 'center', 
-              justifyContent: 'center',
-              background: showVolumeSlider ? 'rgba(255,255,255,0.1)' : 'transparent',
-              border: 'none',
-              color: 'var(--color-text)',
-              cursor: 'pointer',
-              transition: 'all 0.2s'
-            }}
-          >
-            {isMuted || volume === 0 ? <VolumeX size={24} /> : <Volume2 size={24} />}
-          </button>
         </div>
       )}
     </header>

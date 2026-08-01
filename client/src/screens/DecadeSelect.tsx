@@ -1,13 +1,11 @@
 import { useState } from 'react';
-import Header from '../components/Header';
 import { Clock } from 'lucide-react';
 
 interface DecadeSelectProps {
   onSelect: (decadeRange: { start: number; end: number }) => void;
-  onBack?: () => void;
 }
 
-export default function DecadeSelect({ onSelect, onBack }: DecadeSelectProps) {
+export default function DecadeSelect({ onSelect }: DecadeSelectProps) {
   // const decades = [1960, 1970, 1980, 1990, 2000, 2010, 2020];
   const [startDecade, setStartDecade] = useState(1990);
   const [endDecade, setEndDecade] = useState(2020);
@@ -46,8 +44,6 @@ export default function DecadeSelect({ onSelect, onBack }: DecadeSelectProps) {
 
   return (
     <div className="screen-container">
-      <Header onBack={onBack} showBackButton={!!onBack} />
-      
       <div className="icon-hero">
         <Clock size={64} />
       </div>
@@ -171,7 +167,7 @@ export default function DecadeSelect({ onSelect, onBack }: DecadeSelectProps) {
           <strong>{numRounds} décadas</strong> = <strong>{numRounds} rondas</strong>
         </p>
 
-        <button type="button" className="primary" onClick={handleSubmit} style={{ fontSize: 'clamp(0.9rem, 2vw, 1.1rem)' }}>
+        <button type="button" className="btn btn--primary btn--lg btn--block" onClick={handleSubmit}>
           Confirmar
         </button>
       </div>

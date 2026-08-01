@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { socket } from '../socket';
-import Header from '../components/Header';
 import { Swords } from 'lucide-react';
 
 interface Artist {
@@ -24,10 +23,9 @@ interface VersusConfig {
 
 interface VersusSelectProps {
   onSelect: (config: VersusConfig) => void;
-  onBack?: () => void;
 }
 
-export default function VersusSelect({ onSelect, onBack }: VersusSelectProps) {
+export default function VersusSelect({ onSelect }: VersusSelectProps) {
   const [type, setType] = useState<'artist' | 'year' | 'genre' | 'decade'>('artist');
   const [option1, setOption1] = useState('');
   const [option2, setOption2] = useState('');
@@ -239,7 +237,6 @@ export default function VersusSelect({ onSelect, onBack }: VersusSelectProps) {
 
   return (
     <>
-      <Header onBack={onBack} showBackButton={!!onBack} />
       <h1>MODO VERSUS - 1 vs 1</h1>
       <div style={{ maxWidth: '700px', margin: '0 auto', width: '100%' }}>
         <div style={{ marginBottom: '2rem' }}>
@@ -256,23 +253,9 @@ export default function VersusSelect({ onSelect, onBack }: VersusSelectProps) {
                   setQuery1('');
                   setQuery2('');
                 }}
-                style={{
-                  padding: '1.2rem',
-                  background: type === opt.value ? 'rgba(128, 22, 199, 0.3)' : 'rgba(128, 22, 199, 0.1)',
-                  border: type === opt.value ? '2px solid var(--color-principal)' : '2px solid rgba(128, 22, 199, 0.2)',
-                  borderRadius: '12px',
-                  color: 'white',
-                  cursor: 'pointer',
-                  transition: 'all 0.3s',
-                  fontSize: '0.95rem',
-                  fontWeight: 600
-                }}
-                onMouseEnter={(e) => {
-                  (e.currentTarget as HTMLButtonElement).style.background = 'rgba(128, 22, 199, 0.2)';
-                }}
-                onMouseLeave={(e) => {
-                  (e.currentTarget as HTMLButtonElement).style.background = type === opt.value ? 'rgba(128, 22, 199, 0.3)' : 'rgba(128, 22, 199, 0.1)';
-                }}
+                className="btn btn--tile"
+                aria-pressed={type === opt.value}
+                style={{ minHeight: 'var(--tap)' }}
               >
                 {opt.label}
               </button>
@@ -1004,7 +987,7 @@ export default function VersusSelect({ onSelect, onBack }: VersusSelectProps) {
             ⚔️ {option1 || '???'} vs {option2 || '???'}
           </div>
 
-          <button type="button" className="primary" onClick={handleSubmit} style={{ fontSize: '1.1rem', padding: '1rem' }}>
+          <button type="button" className="btn btn--primary btn--lg btn--block" onClick={handleSubmit}>
             Iniciar Versus
           </button>
         </div>
@@ -1076,30 +1059,7 @@ export default function VersusSelect({ onSelect, onBack }: VersusSelectProps) {
             </p>
 
             {/* Button */}
-            <button
-              type="button"
-              onClick={handleCloseErrorPopup}
-              style={{
-                background: 'var(--color-principal)',
-                color: 'white',
-                border: 'none',
-                borderRadius: '12px',
-                padding: '1rem 2rem',
-                fontSize: '1rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-                transition: 'all 0.3s',
-                boxShadow: '0 10px 30px rgba(128, 22, 199, 0.4)'
-              }}
-              onMouseEnter={(e) => {
-                (e.currentTarget as HTMLButtonElement).style.transform = 'translateY(-5px)';
-                (e.currentTarget as HTMLButtonElement).style.boxShadow = '0 15px 40px rgba(128, 22, 199, 0.6)';
-              }}
-              onMouseLeave={(e) => {
-                (e.currentTarget as HTMLButtonElement).style.transform = 'translateY(0)';
-                (e.currentTarget as HTMLButtonElement).style.boxShadow = '0 10px 30px rgba(128, 22, 199, 0.4)';
-              }}
-            >
+            <button type="button" className="btn btn--primary btn--lg" onClick={handleCloseErrorPopup}>
               Otro Versus
             </button>
           </div>

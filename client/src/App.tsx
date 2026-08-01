@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
-import { socket } from './socket';
+import { socket, SERVER_URL } from './socket';
 import type { Room, Player, GameConfig, Round, Vote } from './types';
+import AudioReactiveBackground from './background/AudioReactiveBackground';
+import Header from './components/Header';
 import Home from './screens/Home';
 import EnterName from './screens/EnterName';
 import Lobby from './screens/Lobby';
@@ -48,11 +50,62 @@ function App() {
   const [votes, setVotes] = useState<Vote[]>([]);
   const [loadingProgress, setLoadingProgress] = useState<{ loaded: number; total: number } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+  const [isConnected, setIsConnected] = useState(socket.connected);
   const isStartingGameRef = useRef(false);
+  const waitingForRoomRef = useRef<number | null>(null);
+
+  /**
+   * Los listeners de socket se registran UNA sola vez (useEffect con []), así
+   * que dentro de ellos `playerName` y compañía se quedaban congelados en su
+   * valor inicial ('' y null). La reconexión automática emitía por tanto un
+   * join-room con nombre vacío y nunca funcionaba. Con refs siempre leemos
+   * el valor actual.
+   */
+  const pendingRoomIdRef = useRef<string | null>(null);
+  const playerNameRef = useRef('');
+  const playerAvatarRef = useRef(0);
+
+  pendingRoomIdRef.current = pendingRoomId;
+  playerNameRef.current = playerName;
+  playerAvatarRef.current = playerAvatar;
+
+  /**
+   * "Centinela" en el historial del navegador.
+   *
+   * Mantenemos siempre una entrada extra para poder capturar el botón
+   * "atrás" del navegador: al pulsarlo se consume esa entrada, nosotros
+   * navegamos hacia atrás DENTRO del juego y volvemos a poner el centinela.
+   * Sin esto, "atrás" sacaba al jugador de la web y lo echaba de la partida.
+   */
+  const sentinelArmedRef = useRef(false);
+
+  const armSentinel = () => {
+    if (!sentinelArmedRef.current) {
+      window.history.pushState({ sokSentinel: true }, '');
+      sentinelArmedRef.current = true;
+    }
+  };
 
   const navigateTo = (screen: Screen) => {
     setCurrentScreen(screen);
     setScreenHistory(prev => [...prev, screen]);
+    armSentinel();
+  };
+
+  /**
+   * Ir a resultados una sola vez por ronda.
+   *
+   * Puede dispararse por tres vías (el evento del servidor, el contador
+   * local y el "han votado todos"). Sin este candado se apilaban entradas
+   * duplicadas en el historial y el botón atrás se comportaba raro.
+   */
+  const roundEndedRef = useRef(false);
+
+  const showVoteResults = () => {
+    if (roundEndedRef.current) return;
+    roundEndedRef.current = true;
+    navigateTo('vote-results');
   };
 
   const goBack = () => {
@@ -78,13 +131,153 @@ function App() {
     setScreenHistory(['home']);
   };
 
+  /**
+   * Botón "atrás" del header durante una partida en curso (gameplay,
+   * resultados, carga, espera, fin de partida): abandonar una sala en
+   * marcha afecta al resto de jugadores, así que pedimos confirmación en
+   * vez de salir directo con un solo toque accidental.
+   */
+  const confirmLeaveGame = () => setShowLeaveConfirm(true);
+  const leaveGameConfirmed = () => {
+    setShowLeaveConfirm(false);
+    handleLobbyBack();
+  };
+
+  /**
+   * Qué debe hacer el botón "atrás" del header según la pantalla actual.
+   *
+   * El header ahora se monta UNA sola vez aquí (ver el return de abajo) en
+   * vez de dentro de cada pantalla: antes, cada pantalla lo declaraba por
+   * su cuenta, así que React lo desmontaba y volvía a montar de cero en
+   * cada navegación — se "adaptaba" pantalla a pantalla en vez de quedarse
+   * fijo desde el primer render.
+   */
+  const getHeaderBack = (): (() => void) | undefined => {
+    switch (currentScreen) {
+      case 'home':
+        return undefined;
+      case 'lobby':
+        return handleLobbyBack;
+      case 'loading':
+      case 'gameplay':
+      case 'vote-results':
+      case 'game-finished':
+      case 'waiting-for-round':
+        return confirmLeaveGame;
+      default:
+        return goBack;
+    }
+  };
+
+  // Qué debe hacer "atrás" en la pantalla actual.
+  // Devuelve true si consumimos el evento (no salimos de la web).
+  const handleBrowserBack = (): boolean => {
+    switch (currentScreen) {
+      // En el inicio sí dejamos salir del sitio.
+      case 'home':
+        return false;
+
+      // Salir del lobby implica abandonar la sala.
+      case 'lobby':
+        handleLobbyBack();
+        return true;
+
+      // Con la partida en marcha, "atrás" no debe echar al jugador.
+      // Lo absorbemos sin hacer nada.
+      case 'loading':
+      case 'gameplay':
+      case 'vote-results':
+      case 'waiting-for-round':
+      case 'game-finished':
+        return true;
+
+      // Pantallas de configuración: retroceder un paso.
+      default:
+        if (screenHistory.length > 1) {
+          goBack();
+          return true;
+        }
+        return false;
+    }
+  };
+
+  // Ref para que el listener de popstate siempre vea el estado actual
+  // (se registra una sola vez, pero currentScreen cambia constantemente).
+  const backHandlerRef = useRef(handleBrowserBack);
+  backHandlerRef.current = handleBrowserBack;
+
+  /**
+   * Estado de la conexión con el servidor.
+   *
+   * Sin esto, si el servidor no era alcanzable (típico al publicar solo el
+   * cliente como sitio estático), pulsar "Continuar" no hacía absolutamente
+   * nada y no había forma de saber por qué. Ahora se avisa.
+   */
+  useEffect(() => {
+    const onConnect = () => {
+      setIsConnected(true);
+      setErrorMessage((prev) => (prev && prev.includes('servidor') ? null : prev));
+    };
+    const onDisconnect = () => setIsConnected(false);
+    const onConnectError = () => setIsConnected(false);
+
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
+    socket.on('connect_error', onConnectError);
+
+    return () => {
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
+      socket.off('connect_error', onConnectError);
+    };
+  }, []);
+
+  /** Corta la espera de sala y avisa si el servidor no contesta. */
+  const clearRoomWait = () => {
+    if (waitingForRoomRef.current) {
+      window.clearTimeout(waitingForRoomRef.current);
+      waitingForRoomRef.current = null;
+    }
+  };
+
+  const startRoomWait = () => {
+    clearRoomWait();
+    waitingForRoomRef.current = window.setTimeout(() => {
+      setErrorMessage(
+        `El servidor no responde (${SERVER_URL}). Comprueba que esté encendido y que ` +
+          `la web esté publicada junto al servidor, no como sitio estático.`
+      );
+    }, 10000);
+  };
+
+  useEffect(() => {
+    armSentinel();
+
+    const onPopState = () => {
+      // El navegador acaba de consumir nuestro centinela.
+      sentinelArmedRef.current = false;
+
+      if (backHandlerRef.current()) {
+        // Lo gestionamos nosotros: rearmamos para el siguiente "atrás".
+        armSentinel();
+      }
+      // Si no, dejamos que el navegador siga hacia atrás y salga.
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     socket.on('room-created', (newRoom: Room) => {
+      clearRoomWait();
       setRoom(newRoom);
       setCurrentScreen('lobby');
     });
 
     socket.on('room-joined', (updatedRoom: Room) => {
+      clearRoomWait();
       setRoom(updatedRoom);
       setCurrentScreen('lobby');
     });
@@ -168,6 +361,7 @@ function App() {
       if (mode !== undefined) {
         setGameConfig(prev => ({ ...prev, mode: mode as any }));
       }
+      roundEndedRef.current = false;
       setCurrentScreen('gameplay');
     });
 
@@ -206,8 +400,16 @@ function App() {
         setGameConfig(prev => ({ ...prev, mode: mode as any }));
       }
       setVotes([]);
+      roundEndedRef.current = false; // nueva ronda: se puede volver a cerrar
       // Siempre mostrar gameplay en nueva ronda (el jugador ya no está esperando)
       setCurrentScreen('gameplay');
+    });
+
+    // El servidor decide cuándo acaba la ronda. Así ningún jugador se queda
+    // colgado en la votación si perdió algún evento por el camino.
+    socket.on('round-ended', () => {
+      console.log('[App] round-ended recibido del servidor');
+      showVoteResults();
     });
 
     socket.on('game-finished', () => {
@@ -224,14 +426,18 @@ function App() {
     });
 
     socket.on('error', ({ message, canReconnect }: { message: string; canReconnect?: boolean }) => {
-      if (message === 'Hay una partida en curso. ¿Deseas reconectarte?' && canReconnect && pendingRoomId && playerName) {
+      const roomId = pendingRoomIdRef.current;
+      const name = playerNameRef.current;
+
+      if (message === 'Hay una partida en curso. ¿Deseas reconectarte?' && canReconnect && roomId && name) {
         // Intentar reconectar automáticamente con el nombre guardado
-        console.log('Intentando reconectar con nombre guardado:', playerName);
-        socket.emit('join-room', { roomId: pendingRoomId, playerName, playerAvatar });
+        console.log('Intentando reconectar con nombre guardado:', name);
+        socket.emit('join-room', { roomId, playerName: name, playerAvatar: playerAvatarRef.current });
       } else if (message.includes('Hay una partida en curso')) {
         setErrorMessage('Hay una partida en curso. ¿Deseas reconectarte?');
         setIsReconnecting(true);
       } else {
+        clearRoomWait();
         setErrorMessage(message);
       }
     });
@@ -252,6 +458,7 @@ function App() {
       socket.off('timer-paused');
       socket.off('vote-submitted');
       socket.off('new-round');
+      socket.off('round-ended');
       socket.off('game-finished');
       socket.off('game-reset');
       socket.off('error');
@@ -291,6 +498,16 @@ function App() {
           onSubmit={(name, avatar) => {
             setPlayerName(name);
             setPlayerAvatar(avatar);
+
+            if (!socket.connected) {
+              setErrorMessage(
+                `No hay conexión con el servidor (${SERVER_URL}). ` +
+                  `Comprueba tu red o que el servidor esté funcionando.`
+              );
+              return;
+            }
+
+            startRoomWait();
             // Siempre intentar unirse primero
             if (pendingRoomId) {
               socket.emit('join-room', { roomId: pendingRoomId, playerName: name, playerAvatar: avatar });
@@ -298,7 +515,6 @@ function App() {
               socket.emit('create-room', { playerName: name, playerAvatar: avatar });
             }
           }}
-          onBack={goBack}
         />;
 
       case 'lobby':
@@ -306,7 +522,6 @@ function App() {
           room={room!}
           isHost={isHost}
           onStartGame={() => navigateTo('game-mode-select')}
-          onBack={handleLobbyBack}
         />;
 
       case 'game-mode-select':
@@ -315,7 +530,6 @@ function App() {
             setGameConfig({ ...gameConfig, mode });
             navigateTo('music-setup-select');
           }}
-          onBack={goBack}
         />;
 
       case 'music-setup-select':
@@ -357,7 +571,6 @@ function App() {
               navigateTo('versus-select');
             }
           }}
-          onBack={goBack}
         />;
 
       case 'genre-select':
@@ -367,7 +580,6 @@ function App() {
             navigateTo('loading');
             socket.emit('start-game', { roomId: room!.id, config });
           }}
-          onBack={goBack}
         />;
 
       case 'artist-select':
@@ -377,7 +589,6 @@ function App() {
             navigateTo('loading');
             socket.emit('start-game', { roomId: room!.id, config });
           }}
-          onBack={goBack}
         />;
 
       case 'year-select':
@@ -387,7 +598,6 @@ function App() {
             navigateTo('loading');
             socket.emit('start-game', { roomId: room!.id, config });
           }}
-          onBack={goBack}
         />;
 
       case 'decade-select':
@@ -397,11 +607,10 @@ function App() {
             navigateTo('loading');
             socket.emit('start-game', { roomId: room!.id, config });
           }}
-          onBack={goBack}
         />;
 
       case 'loading':
-        return <LoadingScreen progress={loadingProgress} onBack={goBack} />;
+        return <LoadingScreen progress={loadingProgress} />;
 
       case 'versus-select':
         return <VersusSelect
@@ -410,7 +619,6 @@ function App() {
             navigateTo('loading');
             socket.emit('start-game', { roomId: room!.id, config });
           }}
-          onBack={goBack}
         />;
 
       case 'gameplay':
@@ -423,8 +631,7 @@ function App() {
           selectionType={gameConfig.selectionType}
           currentYear={gameConfig.currentYear as number | undefined}
           currentDecade={gameConfig.currentDecade as number | undefined}
-          onTimerEnd={() => navigateTo('vote-results')}
-          onBack={goBack}
+          onTimerEnd={showVoteResults}
         />;
 
       case 'vote-results':
@@ -457,46 +664,67 @@ function App() {
     }
   };
 
+  const headerBack = getHeaderBack();
+
   return (
-    <div className="container">
-      {renderScreen()}
-      
-      {errorMessage && (
-        <div style={{
-          position: 'fixed',
-          top: '50%',
-          left: '50%',
-          transform: 'translate(-50%, -50%)',
-          background: 'rgba(30, 25, 33, 0.98)',
-          border: '2px solid #FA5649',
-          borderRadius: '16px',
-          padding: '2rem',
-          maxWidth: '90%',
-          zIndex: 9999,
-          backdropFilter: 'blur(5px)',
-          boxShadow: '0 20px 60px rgba(0,0,0,0.8), 0 0 30px rgba(250, 86, 73, 0.3)'
-        }}>
-          <h3 style={{ color: '#FA5649', marginBottom: '1rem', marginTop: 0, fontSize: '1.3rem' }}>Error</h3>
-          <p style={{ color: '#FBF4FE', marginBottom: '1.5rem', fontSize: '0.95rem', lineHeight: '1.4' }}>{errorMessage}</p>
-          <button 
-            onClick={() => setErrorMessage(null)}
-            style={{
-              background: '#FA5649',
-              color: 'white',
-              border: 'none',
-              padding: '0.8rem 1.5rem',
-              borderRadius: '8px',
-              cursor: 'pointer',
-              fontSize: '0.95rem',
-              fontWeight: 'bold',
-              width: '100%'
-            }}
-          >
-            Aceptar
-          </button>
-        </div>
-      )}
-    </div>
+    <>
+      <AudioReactiveBackground />
+      <Header onBack={headerBack} showBackButton={!!headerBack} />
+      <div className="container">
+        {/* Aviso permanente si no hay servidor: antes esto fallaba en silencio */}
+        {!isConnected && (
+          <div className="connection-banner" role="status">
+            <span className="connection-banner__dot" aria-hidden="true" />
+            Sin conexión con el servidor — reintentando…
+          </div>
+        )}
+
+        {renderScreen()}
+
+        {showLeaveConfirm && (
+          <div className="modal-backdrop" role="presentation" onClick={() => setShowLeaveConfirm(false)}>
+            <div
+              className="modal modal--danger"
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="leave-modal-title"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h3 id="leave-modal-title" className="modal__title">¿Salir de la partida?</h3>
+              <p className="modal__body">
+                Abandonarás la sala. Si eres el host, el resto de jugadores podría quedarse sin partida.
+              </p>
+              <div className="btn-row">
+                <button type="button" className="btn btn--secondary" onClick={() => setShowLeaveConfirm(false)}>
+                  Cancelar
+                </button>
+                <button type="button" className="btn btn--kill" onClick={leaveGameConfirmed}>
+                  Salir
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {errorMessage && (
+          <div className="modal-backdrop" role="presentation" onClick={() => setErrorMessage(null)}>
+            <div
+              className="modal modal--danger"
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="error-modal-title"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h3 id="error-modal-title" className="modal__title">Error</h3>
+              <p className="modal__body">{errorMessage}</p>
+              <button type="button" className="btn btn--kill btn--block" onClick={() => setErrorMessage(null)}>
+                Aceptar
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 

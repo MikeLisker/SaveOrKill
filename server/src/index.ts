@@ -1,12 +1,17 @@
+// Carga server/.env antes que nada: sin esto, SPOTIFY_CLIENT_ID/SECRET
+// nunca llegaban a process.env aunque el archivo existiera.
+import 'dotenv/config';
 import express from 'express';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
 import * as path from 'path';
 import * as fs from 'fs';
+import { fileURLToPath } from 'url';
 import * as gameManager from './gameManager.js';
 import type { GameConfig, Room } from './types.js';
 import * as deezer from './deezer.js';
+import * as spotify from './spotify.js';
 
 // Función para serializar Room (remover Maps y Sets que no se pueden enviar por socket.io)
 function serializeRoom(room: Room): any {
@@ -28,8 +33,34 @@ function serializeRoom(room: Room): any {
 const app = express();
 const httpServer = createServer(app);
 
-// Serve static files from client build (relative to current working directory)
-const clientBuildPath = path.join(process.cwd(), 'client', 'dist');
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Localiza el build del cliente.
+ *
+ * Cada hosting arranca el proceso desde un sitio distinto (raíz del repo,
+ * carpeta server/, dentro de Docker...). Antes se asumía siempre
+ * `cwd()/client/dist`, así que en Render —donde el startCommand hace
+ * `cd server`— el servidor no encontraba la web y devolvía
+ * "Client build not found". Probamos las ubicaciones habituales.
+ */
+function resolveClientBuildPath(): string {
+  const candidates = [
+    path.join(process.cwd(), 'client', 'dist'),         // arranque desde la raíz del repo
+    path.join(process.cwd(), '..', 'client', 'dist'),   // arranque desde server/
+    path.join(currentDir, '..', 'client', 'dist'),      // Docker: /app/dist -> /app/client/dist
+    path.join(currentDir, '..', '..', 'client', 'dist'),// server/dist -> repo/client/dist
+  ];
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(path.join(candidate, 'index.html'))) {
+      return candidate;
+    }
+  }
+  return candidates[0];
+}
+
+const clientBuildPath = resolveClientBuildPath();
 
 // Log startup info
 console.log('=== Server Starting ===');
@@ -57,7 +88,13 @@ const corsOptions = {
     // In production (Railway), allow the same origin
     if (process.env.NODE_ENV === 'production') {
       callback(null, true);
-    } else if (!origin || allowedOrigins.includes(origin)) {
+    } else if (
+      !origin ||
+      allowedOrigins.includes(origin) ||
+      // En desarrollo, cualquier puerto de localhost / red local:
+      // Vite cambia de puerto solo si el 5173 está ocupado.
+      /^http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+):\d+$/.test(origin)
+    ) {
       callback(null, true);
     } else {
       callback(new Error('Not allowed by CORS'));
@@ -80,6 +117,31 @@ app.get('/health', (req, res) => {
   res.json({ status: 'ok' });
 });
 
+// Devuelve el enlace de Spotify de una canción (título + artista).
+// Siempre responde 200 con una URL usable: enlace directo al track si se
+// encuentra, o enlace de búsqueda en Spotify como respaldo.
+app.get('/api/spotify-link', async (req, res) => {
+  const name = typeof req.query.name === 'string' ? req.query.name : '';
+  const artist = typeof req.query.artist === 'string' ? req.query.artist : '';
+  // ISRC de la grabación: hace que la búsqueda en Spotify sea exacta.
+  const isrc = typeof req.query.isrc === 'string' ? req.query.isrc : undefined;
+
+  if (!name) {
+    return res.status(400).json({ error: 'Falta el parámetro "name"' });
+  }
+
+  try {
+    const result = await spotify.findTrackUrl(name, artist, isrc);
+    res.json(result);
+  } catch (error) {
+    console.error('[API] /api/spotify-link falló:', (error as any)?.message);
+    res.json({
+      url: `https://open.spotify.com/search/${encodeURIComponent(`${name} ${artist}`.trim())}`,
+      exact: false,
+    });
+  }
+});
+
 // SPA fallback: serve index.html for non-API routes
 app.get('*', (req, res) => {
   const indexPath = path.join(clientBuildPath, 'index.html');
@@ -97,6 +159,49 @@ app.get('*', (req, res) => {
     }
   });
 });
+
+/**
+ * Temporizadores de ronda por sala.
+ *
+ * Antes, el paso de "votando" a "resultados" lo decidía cada cliente por su
+ * cuenta con su propio contador. Si a alguien no le llegaba el evento
+ * `voting-started` (reconexión, bajón de red...) se quedaba colgado en la
+ * pantalla de votación mientras el resto avanzaba. Ahora el fin de ronda lo
+ * anuncia el servidor a toda la sala, así nadie se queda atrás.
+ */
+const roundTimers = new Map<string, NodeJS.Timeout>();
+
+/** Duración de la votación en el cliente (15s) + margen de red. */
+const VOTING_MS = 15500;
+
+function clearRoundTimer(roomId: string) {
+  const timer = roundTimers.get(roomId);
+  if (timer) {
+    clearTimeout(timer);
+    roundTimers.delete(roomId);
+  }
+}
+
+/**
+ * Resuelve en segundo plano los enlaces de Spotify de las canciones de una
+ * ronda. No bloquea nada: solo deja la caché caliente para que, cuando el
+ * jugador pulse el botón, la URL exacta ya esté lista y no se abra el
+ * buscador por llegar tarde.
+ */
+function preloadSpotifyLinks(songs: Array<{ name: string; artist: string; isrc?: string }>) {
+  for (const song of songs) {
+    spotify
+      .findTrackUrl(song.name, song.artist, song.isrc)
+      .catch(() => undefined);
+  }
+}
+
+function endRound(roomId: string) {
+  if (!roundTimers.has(roomId)) return; // ya se cerró esta ronda
+  clearRoundTimer(roomId);
+  console.log(`[round] Fin de ronda en sala ${roomId}`);
+  io.to(roomId).emit('round-ended');
+}
 
 io.on('connection', (socket) => {
   console.log('User connected:', socket.id);
@@ -211,6 +316,7 @@ io.on('connection', (socket) => {
         const currentDecade = config.selectionType === 'decade' && config.decadeRange
           ? config.decadeRange.start
           : null;
+        preloadSpotifyLinks(round.songs);
         console.log('[start-game] Emitting game-started with totalRounds:', room?.totalRounds);
         io.to(roomId).emit('game-started', { 
           round, 
@@ -246,6 +352,10 @@ io.on('connection', (socket) => {
     console.log(`[start-voting] Host starting voting in room ${roomId}`);
     gameManager.startTimer(roomId);
     io.to(roomId).emit('voting-started');
+
+    // El servidor cierra la ronda pase lo que pase con los clientes.
+    clearRoundTimer(roomId);
+    roundTimers.set(roomId, setTimeout(() => endRound(roomId), VOTING_MS));
   });
 
   socket.on('toggle-pause', ({ roomId }) => {
@@ -264,15 +374,24 @@ io.on('connection', (socket) => {
         waitingPlayers: room.waitingPlayers ? Array.from(room.waitingPlayers) : [],
         isWaitingPlayer: room.waitingPlayers?.has(socket.id) || false,
       });
+
+      // Si ya votaron todos los jugadores activos, cerramos la ronda antes
+      // de que expire el temporizador. Usamos >= (no ==) porque el número de
+      // jugadores puede bajar si alguien se desconecta tras votar.
+      const activos = room.players.length - (room.waitingPlayers?.size || 0);
+      if (activos > 0 && room.currentRound.votes.length >= activos) {
+        setTimeout(() => endRound(roomId), 600); // deja ver el último voto
+      }
     } else if (!success) {
       socket.emit('error', { message: 'No puedes votar - espera a la siguiente ronda' });
     }
   });
 
   socket.on('next-round', async ({ roomId }) => {
+    clearRoundTimer(roomId);
     const round = await gameManager.generateRound(roomId);
     const room = gameManager.getRoom(roomId);
-    
+
     // Limpiar la lista de jugadores esperando para la nueva ronda
     gameManager.clearWaitingPlayers(roomId);
     
@@ -283,8 +402,9 @@ io.on('connection', (socket) => {
       const currentDecade = room?.gameConfig?.selectionType === 'decade' && room.gameConfig.decadeRange
         ? room.gameConfig.decadeRange.start + (round.roundNumber - 1) * 10
         : null;
-      io.to(roomId).emit('new-round', { 
-        round, 
+      preloadSpotifyLinks(round.songs);
+      io.to(roomId).emit('new-round', {
+        round,
         totalRounds: room?.totalRounds,
         currentYear,
         currentDecade,
@@ -300,10 +420,12 @@ io.on('connection', (socket) => {
 
   socket.on('end-game', ({ roomId }) => {
     console.log(`Host ended game in room ${roomId}`);
+    clearRoundTimer(roomId);
     io.to(roomId).emit('game-finished');
   });
 
   socket.on('reset-game', ({ roomId }) => {
+    clearRoundTimer(roomId);
     gameManager.resetGame(roomId);
     const room = gameManager.getRoom(roomId);
     if (room) {
