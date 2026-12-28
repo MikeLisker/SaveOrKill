@@ -1,8 +1,11 @@
-import type { Room, Player, GameConfig, Round, Vote, Song } from './types.js';
+import { versusOrder } from './highlight.js';
+import { fisherYatesShuffle } from './shuffle.js';
+import { artistDeck, rememberRound } from './artistMode.js';
+import type { Room, Player, GameConfig, Round, Song } from './types.js';
 import * as deezer from './deezer.js';
 
 const rooms = new Map<string, Room>();
-const globalYearSongsCache = new Map<number, Song[]>();
+const expiry = new Map<string, NodeJS.Timeout>();
 
 function normalizeSongKey(song: Song): string {
   const normalizedTitle = song.name
@@ -37,20 +40,13 @@ function dedupeSongs(songs: Song[]): Song[] {
   return unique;
 }
 
-function shuffleSongs(songs: Song[]): Song[] {
-  return [...songs].sort(() => Math.random() - 0.5);
-}
-
-function pickUniqueSongs(songs: Song[], count: number): Song[] {
-  return dedupeSongs(songs).slice(0, count);
-}
-
 function generateRoomId(): string {
   return Math.random().toString(36).substring(2, 8).toUpperCase();
 }
 
 export function createRoom(playerName: string, playerId: string, playerAvatar: number): Room {
-  const roomId = generateRoomId();
+  let roomId = generateRoomId();
+  while (rooms.has(roomId)) roomId = generateRoomId();
   
   const room: Room = {
     id: roomId,
@@ -70,11 +66,13 @@ export function createRoom(playerName: string, playerId: string, playerAvatar: n
     waitingPlayers: new Set(),
     disconnectedPlayers: new Map(),
     artistRoundHistory: new Map(),
-    roundArtists: new Map(),
   };
   
   rooms.set(roomId, room);
-  setTimeout(() => rooms.delete(roomId), 4 * 60 * 60 * 1000); // 4 horas
+  expiry.set(roomId, setTimeout(() => {
+    rooms.delete(roomId);
+    expiry.delete(roomId);
+  }, 4 * 60 * 60 * 1000).unref()); // 4 horas
   
   return room;
 }
@@ -108,6 +106,7 @@ export function removePlayer(roomId: string, playerId: string): boolean {
   const room = rooms.get(roomId);
   if (!room) return false;
   
+  room.waitingPlayers?.delete(playerId);
   room.players = room.players.filter((p: Player) => p.id !== playerId);
   
   // Si sale el host, asignar a otro
@@ -117,6 +116,8 @@ export function removePlayer(roomId: string, playerId: string): boolean {
   
   // Si no quedan jugadores, eliminar sala
   if (room.players.length === 0) {
+    clearTimeout(expiry.get(roomId));
+    expiry.delete(roomId);
     rooms.delete(roomId);
   }
   
@@ -166,6 +167,7 @@ export function markPlayerDisconnected(roomId: string, playerId: string): Room |
     if (!room.disconnectedPlayers) {
       room.disconnectedPlayers = new Map();
     }
+    room.waitingPlayers?.delete(playerId);
     room.disconnectedPlayers.set(playerId, {
       name: player.name,
       avatar: player.avatar,
@@ -200,27 +202,6 @@ export function markPlayerDisconnected(roomId: string, playerId: string): Room |
   }
 }
 
-export function reconnectPlayer(roomId: string, playerId: string): Room | null {
-  const room = rooms.get(roomId);
-  if (!room) return null;
-  
-  const disconnectedData = room.disconnectedPlayers?.get(playerId);
-  if (!disconnectedData) return null;
-  
-  // Agregar de nuevo a la lista de jugadores
-  room.players.push({
-    id: playerId,
-    name: disconnectedData.name,
-    isHost: disconnectedData.isHost,
-    avatar: disconnectedData.avatar
-  });
-  
-  // Remover de desconectados
-  room.disconnectedPlayers?.delete(playerId);
-  
-  return room;
-}
-
 export function findAndMarkPlayerDisconnected(playerId: string): { roomId: string; room: Room; playerName: string } | null {
   for (const [roomId, room] of rooms.entries()) {
     const player = room.players.find((p: Player) => p.id === playerId);
@@ -248,129 +229,16 @@ export function findAndMarkPlayerDisconnected(playerId: string): { roomId: strin
 // Filtro para remover versiones alteradas (mix, remix, instrumental, live, etc)
 // Y también filtra canciones sin previewUrl válida
 // ============================================================
-function filterOutRemixes(songs: Song[]): Song[] {
-  const keywords = [
-    'remix',
-    'instrumental',
-    'live',
-    'unplugged',
-    'acoustic',
-    'radio edit',
-    'club mix',
-    'house mix',
-    'dub',
-    'bootleg',
-    'mashup',
-    'cover',
-    'edit',
-    'remix version',
-    'en vivo',
-    'karaoke',
-    'demo',
-    'track by track'
-  ];
-
-  return songs.filter(song => {
-    // Filtrar por previewUrl válida
-    if (!song.previewUrl || song.previewUrl.trim() === '') {
-      return false;
-    }
-    const lowerName = song.name.toLowerCase();
-    return !keywords.some(keyword => lowerName.includes(keyword));
-  });
-}
-
-// ============================================================
-// Filtro especial para Soundtrack: PERMITE instrumentales
-// ============================================================
-function filterOutRemixesAllowInstrumental(songs: Song[]): Song[] {
-  const keywords = [
-    'mix',
-    'remix',
-    // 'instrumental' - PERMITIDO para Soundtrack
-    'live',
-    'unplugged',
-    'acoustic',
-    'radio edit',
-    'club mix',
-    'house mix',
-    'dub',
-    'bootleg',
-    'mashup',
-    'cover',
-    'edit',
-    'remix version',
-    'en vivo',
-    'karaoke',
-    'demo',
-    'track by track'
-  ];
-
-  return songs.filter(song => {
-    // Filtrar por previewUrl válida
-    if (!song.previewUrl || song.previewUrl.trim() === '') {
-      return false;
-    }
-    const lowerName = song.name.toLowerCase();
-    return !keywords.some(keyword => lowerName.includes(keyword));
-  });
-}
-
-// ============================================================
-// Carga de canciones para modos que NO son year
-// ============================================================
 async function fetchSongsForConfig(config: GameConfig): Promise<Song[]> {
-  try {
-    switch (config.selectionType) {
-      case 'genre':
-        if (config.genre) {
-          console.log(`[fetchSongsForConfig] Fetching by genre: ${config.genre}`);
-          const songs = await deezer.searchByGenre(config.genre, 500);
-          console.log(`[fetchSongsForConfig] Got ${songs.length} songs from genre search`);
-          // Para Soundtrack: permitir instrumentales. Para otros géneros: filtrar todo.
-          const filtered = config.genre === 'Soundtrack' 
-            ? filterOutRemixesAllowInstrumental(songs)
-            : filterOutRemixes(songs);
-          console.log(`[fetchSongsForConfig] After filtering remixes: ${filtered.length} songs (${config.genre === 'Soundtrack' ? 'instrumentals ALLOWED' : 'instrumentals FILTERED'})`);
-          return filtered;
-        }
-        break;
-        
-      case 'artist':
-        if (config.artist) {
-          console.log(`[fetchSongsForConfig] Fetching by artist: ${config.artist}`);
-          const songs = await deezer.searchByArtist(config.artist, 300);
-          console.log(`[fetchSongsForConfig] Got ${songs.length} songs from artist search`);
-          return songs; // Sin filtros adicionales
-        }
-        break;
-        
-      case 'decade':
-        if (config.decadeRange) {
-          const allSongs: Song[] = [];
-          const { start, end } = config.decadeRange;
-          for (let decade = start; decade <= end; decade += 10) {
-            const songs = await deezer.searchByDecade(decade, decade + 9, 50);
-            allSongs.push(...songs);
-          }
-          return allSongs;
-        }
-        break;
-        
-      case 'versus':
-        if (config.versusConfig) {
-          const songs1 = await fetchSongsForVersus(config.versusConfig.type, config.versusConfig.option1);
-          const songs2 = await fetchSongsForVersus(config.versusConfig.type, config.versusConfig.option2);
-          return [...songs1, ...songs2];
-        }
-        break;
-    }
-    
-    return await deezer.getTopTracks(100);
-  } catch (error) {
-    console.error('Error fetching songs:', error);
-    return [];
-  }
+  if (config.selectionType !== 'genre' || !config.genre) return [];
+  const songs = await deezer.searchByGenre(config.genre, 500);
+  const blocked = ['remix', 'live', 'unplugged', 'acoustic', 'radio edit', 'club mix', 'house mix',
+    'dub', 'bootleg', 'mashup', 'cover', 'edit', 'remix version', 'en vivo', 'karaoke', 'demo', 'track by track',
+    config.genre === 'Soundtrack' ? 'mix' : 'instrumental'];
+  return songs.filter(song => {
+    const title = song.name.toLowerCase();
+    return !blocked.some(word => title.includes(word));
+  });
 }
 
 async function fetchSongsForVersus(type: string, value: string): Promise<Song[]> {
@@ -425,62 +293,15 @@ function calculateTotalRounds(config: GameConfig, totalSongs: number): number {
 // Inicio del juego: carga diferenciada por modo
 // ============================================================
 
-/**
- * Callback de progreso para modo año: se llama con cada año completado.
- * loadedYears: cuántos ya se cargaron, totalYears: cuántos hay en total.
- */
-export type LoadingProgressCallback = (loadedYears: number, totalYears: number) => void;
-
-function sleep(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-async function ensureYearSongsLoaded(room: Room, year: number): Promise<Song[]> {
-  const globalCached = globalYearSongsCache.get(year);
-  if (globalCached) {
-    if (!room.yearSongPool) room.yearSongPool = new Map<number, Song[]>();
-    const roomShuffled = shuffleSongs(globalCached);
-    room.yearSongPool.set(year, roomShuffled);
-    return roomShuffled;
-  }
-
-  if (!room.yearSongPool) {
-    room.yearSongPool = new Map<number, Song[]>();
-  }
-
-  const cached = room.yearSongPool.get(year);
-  if (cached) return cached;
-
-  if (!room.yearSongLoadPromises) {
-    room.yearSongLoadPromises = new Map<number, Promise<Song[]>>();
-  }
-
-  const pending = room.yearSongLoadPromises.get(year);
-  if (pending) return pending;
-
-  const loader = (async () => {
-    const songsPerRound = room.gameConfig?.songsPerRound ?? 6;
-    const requestLimit = Math.max(40, songsPerRound * 8);
-    const songs = await deezer.searchByYear(year, requestLimit);
-    const canonical = dedupeSongs(
-      songs.filter(song => song.previewUrl !== null && song.releaseYear === year)
-    );
-    const roomShuffled = shuffleSongs(canonical);
-    room.yearSongPool!.set(year, roomShuffled);
-    globalYearSongsCache.set(year, canonical);
-    console.log(`[Year Mode] ${year}: ${roomShuffled.length} strict-year songs loaded`);
-    room.yearSongLoadPromises!.delete(year);
-    return roomShuffled;
-  })();
-
-  room.yearSongLoadPromises.set(year, loader);
-  return loader;
+// Una sola ronda de anticipación, sin volver a emitir game-loading durante el juego.
+const upcoming = new WeakMap<Room, { period: number; songs: Promise<Song[]> }>();
+function loadPeriod(period: number, decade: boolean) {
+  return decade ? deezer.searchByDecade(period, period + 9, 100) : deezer.searchByYear(period);
 }
 
 export async function startGame(
   roomId: string,
-  config: GameConfig,
-  onProgress?: LoadingProgressCallback
+  config: GameConfig
 ): Promise<boolean> {
   const room = rooms.get(roomId);
   if (!room || room.players.length < 1) {
@@ -490,86 +311,15 @@ export async function startGame(
   
   console.log(`[StartGame] Starting game - Mode: ${config.selectionType}, songsPerRound: ${config.songsPerRound}, totalRounds from config: ${config.totalRounds}`);
   
+  if (room.isGameStarted) return false;
   room.gameConfig = config;
   room.isGameStarted = true;
 
   try {
-    if (config.selectionType === 'year' && config.yearRange) {
-      // ---- Modo AÑO: arranque robusto (menos requests simultáneas) ----
-      console.log(`[StartGame] Year mode: ${config.yearRange.start}-${config.yearRange.end}`);
-      const { start, end } = config.yearRange;
-      const totalYears = end - start + 1;
-      room.yearSongPool = new Map<number, Song[]>();
-      room.yearSongLoadPromises = new Map<number, Promise<Song[]>>();
-      room.currentYearIndex = 0;
-      room.totalRounds = totalYears;
-      room.allSongs = []; // No se usa en modo año
-
-      let loadedYears = 0;
-      const countedYears = new Set<number>();
-      const onYearLoaded = (year: number) => {
-        if (countedYears.has(year)) return;
-        countedYears.add(year);
-        loadedYears += 1;
-        if (onProgress) {
-          onProgress(loadedYears, totalYears);
-        }
-      };
-
-      const allYears = Array.from({ length: totalYears }, (_, i) => start + i);
-
-      // 1) Buscar primer año jugable de forma secuencial (evita 403 por ráfagas)
-      let firstPlayableYear: number | null = null;
-
-      for (const year of allYears) {
-        const songs = await ensureYearSongsLoaded(room, year);
-        onYearLoaded(year);
-        if (songs.length >= config.songsPerRound) {
-          firstPlayableYear = year;
-          break;
-        }
-
-        // Pequeña pausa para no disparar rate-limit de Deezer
-        await sleep(120);
-      }
-
-      if (firstPlayableYear !== null) {
-        room.currentYearIndex = firstPlayableYear - start;
-        console.log(`[Year Mode] First playable year: ${firstPlayableYear}`);
-      }
-
-      // Validar que cada año tenga suficientes canciones
-      const songsPerRoundYear = config.songsPerRound || 6;
-      const playableYears = allYears.filter(year => {
-        const yearSongs = room.yearSongPool?.get(year) || [];
-        return yearSongs.length >= songsPerRoundYear;
-      });
-      
-      if (playableYears.length < totalYears) {
-        console.log(`[Year Mode] ⚠️ WARNING: Some years have insufficient songs!`);
-        console.log(`   - Total years: ${totalYears}`);
-        console.log(`   - Playable years: ${playableYears.length}`);
-        console.log(`   - Songs per round: ${songsPerRoundYear}`);
-        if (playableYears.length === 0) {
-          console.warn(`[Year Mode] ERROR: No playable years found! Game cannot start.`);
-        }
-      }
-
-      // 2) Prefetch gradual en background (1 por vez, con pausa)
-      const firstYearToPrefetch = start + (room.currentYearIndex ?? 0) + 1;
-      void (async () => {
-        for (let year = firstYearToPrefetch; year <= end; year++) {
-          if (countedYears.has(year)) continue;
-          try {
-            await ensureYearSongsLoaded(room, year);
-            onYearLoaded(year);
-          } catch {
-            onYearLoaded(year);
-          }
-          await sleep(180);
-        }
-      })();
-
+    if (config.selectionType === 'year' || config.selectionType === 'decade') {
+      room.totalRounds = calculateTotalRounds(config, 0);
+      room.allSongs = [];
+      upcoming.delete(room);
     } else if (config.selectionType === 'versus' && config.versusConfig) {
       // ---- Modo VERSUS: cargar canciones de ambos artistas por separado ----
       console.log(`[StartGame] Versus mode: ${config.versusConfig.option1} vs ${config.versusConfig.option2}`);
@@ -578,79 +328,46 @@ export async function startGame(
       const option2 = config.versusConfig.option2;
 
       // Cargar canciones para ambos artistas
-      const songs1 = await fetchSongsForVersus(type, option1);
-      const songs2 = await fetchSongsForVersus(type, option2);
-
-      // Filtrar canciones con preview y deduplicar
-      room.versusSongsOption1 = dedupeSongs(songs1).filter(song => song.previewUrl !== null);
-      room.versusSongsOption2 = dedupeSongs(songs2).filter(song => song.previewUrl !== null);
-      room.versusUsedIndices1 = new Set();
-      room.versusUsedIndices2 = new Set();
+      const [songs1, songs2] = await Promise.all([
+        fetchSongsForVersus(type, option1), fetchSongsForVersus(type, option2)
+      ]);
+      if (room.gameConfig !== config) return false;
+      const prepare = (songs: Song[]) => fisherYatesShuffle(dedupeSongs(songs).filter(song => song.previewUrl?.trim()));
+      room.versusSongsOption1 = prepare(songs1);
+      room.versusSongsOption2 = prepare(songs2);
       room.allSongs = []; // No se usa en modo versus
       // Respetar totalRounds del usuario, o 20 por defecto
       room.totalRounds = config.totalRounds && config.totalRounds > 0 ? config.totalRounds : 20;
 
       console.log(`[Versus Mode] Songs loaded: ${room.versusSongsOption1.length} (${option1}), ${room.versusSongsOption2.length} (${option2}), totalRounds: ${room.totalRounds}`);
-      // Emitir progreso completado para modo versus
-      if (onProgress) {
-        onProgress(1, 1);
-      }
     } else {
       // ---- Otros modos: pool global ----
       console.log(`[StartGame] Other mode (${config.selectionType}): fetching songs...`);
-      const allSongs = await fetchSongsForConfig(config);
+      const allSongs = config.selectionType === 'artist'
+        ? await artistDeck(room, config.artist ?? '', config.songsPerRound, calculateTotalRounds(config, 0))
+        : await fetchSongsForConfig(config);
       console.log(`[StartGame] Fetched ${allSongs.length} songs total`);
       
-      // Filtrar ESTRICTAMENTE: solo canciones con previewUrl válida (no null, no vacío)
-      room.allSongs = allSongs.filter(song => {
-        const isValid = song.previewUrl && song.previewUrl.trim().length > 0;
-        if (!isValid) {
-          console.log(`[StartGame] Filtering out song without valid preview: "${song.name}" by ${song.artist}`);
-        }
-        return isValid;
-      });
-      
-      console.log(`[StartGame] Songs with valid preview: ${room.allSongs.length}/${allSongs.length}`);
-      
-      // Mostrar primeras 3 y últimas 3 canciones para debug
-      if (room.allSongs.length > 0) {
-        console.log(`[StartGame] First 3 songs with preview:`, room.allSongs.slice(0, 3).map(s => `"${s.name}" - ${s.artist}`));
-        if (room.allSongs.length > 3) {
-          console.log(`[StartGame] Last 3 songs with preview:`, room.allSongs.slice(-3).map(s => `"${s.name}" - ${s.artist}`));
-        }
-      }
-      
+      if (room.gameConfig !== config) return false;
+      room.allSongs = allSongs.filter(song => song.previewUrl?.trim());
       room.totalRounds = calculateTotalRounds(config, room.allSongs.length);
       
-      // ============================================================
-      // LIMITACIÓN DE RONDAS: solo para modo ARTISTA normal (no para género ni década)
-      // ============================================================
       if (config.selectionType === 'artist') {
-        const songsPerRound = config.songsPerRound || 6;
-        const requiredSongs = room.totalRounds * songsPerRound;
-        
-        if (room.allSongs.length < requiredSongs) {
-          const maxAvailableRounds = Math.floor(room.allSongs.length / songsPerRound);
-          console.log(`[StartGame] ⚠️ LIMITED ROUNDS: Artist has insufficient songs!`);
-          console.log(`   - Available songs: ${room.allSongs.length}`);
-          console.log(`   - Songs per round: ${songsPerRound}`);
-          console.log(`   - Requested rounds: ${room.totalRounds}`);
-          console.log(`   - Required songs: ${requiredSongs}`);
-          console.log(`   - Max available rounds: ${maxAvailableRounds}`);
-          room.totalRounds = Math.max(1, maxAvailableRounds); // Al menos 1 ronda
+        room.totalRounds = room.allSongs.length / config.songsPerRound;
+        if (!room.totalRounds) {
+          resetGame(roomId);
+          return false;
         }
+        room.usedSongIds.clear();
       }
-      
+
       console.log(`[StartGame] Final config - Mode: ${config.selectionType}, selectedRounds: ${config.totalRounds}, calculatedRounds: ${room.totalRounds}, songsPerRound: ${config.songsPerRound}`);
-      // Emitir progreso completado para otros modos
-      if (onProgress) {
-        onProgress(1, 1);
-      }
     }
     
     console.log(`[StartGame] SUCCESS - totalRounds is ${room.totalRounds}`);
     return true;
   } catch (error) {
+    if (config.selectionType === 'artist') resetGame(roomId);
     console.error(`[StartGame] FAILED with error:`, error);
     return false;
   }
@@ -723,13 +440,11 @@ function selectSongsWithArtistDistancing(
 
   // Para cada artista, seleccionar 1 canción al azar
   const selectedSongs: Song[] = [];
-  const roundArtistsSet = new Set<string>();
 
   for (const artist of selectedArtists) {
     const artistSongs = artistSongsMap.get(artist)!;
     const randomSong = artistSongs[Math.floor(Math.random() * artistSongs.length)];
     selectedSongs.push(randomSong);
-    roundArtistsSet.add(artist);
 
     // Actualizar historial: este artista acaba de aparecer en esta ronda
     if (!room.artistRoundHistory) {
@@ -741,26 +456,7 @@ function selectSongsWithArtistDistancing(
   // Hacer shuffle de las canciones finales para que no salgan en orden
   const shuffledSongs = fisherYatesShuffle(selectedSongs);
 
-  // Guardar artistas de esta ronda para referencia futura
-  if (!room.roundArtists) {
-    room.roundArtists = new Map();
-  }
-  room.roundArtists.set(roundNumber, roundArtistsSet);
-
-  console.log(
-    `[SelectSongs] Round ${roundNumber} artists: ${selectedArtists.join(', ')}`
-  );
-  
   return shuffledSongs;
-}
-
-function fisherYatesShuffle<T>(array: T[]): T[] {
-  const result = [...array];
-  for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [result[i], result[j]] = [result[j], result[i]];
-  }
-  return result;
 }
 
 export async function generateRound(roomId: string): Promise<Round | null> {
@@ -771,7 +467,8 @@ export async function generateRound(roomId: string): Promise<Round | null> {
   }
   
   try {
-    const { songsPerRound, selectionType, yearRange, decadeRange, versusConfig } = room.gameConfig;
+    const config = room.gameConfig;
+    const { songsPerRound, selectionType, yearRange, decadeRange, versusConfig } = config;
     const roundNumber = room.currentRound ? room.currentRound.roundNumber + 1 : 1;
     
     // Verificar si ya alcanzamos el total de rondas
@@ -783,68 +480,42 @@ export async function generateRound(roomId: string): Promise<Round | null> {
     console.log(`[GenerateRound] Generating round ${roundNumber}/${room.totalRounds} for mode ${selectionType}`);
     
     let selectedSongs: Song[] = [];
+    let sides: [string,string] | undefined;
     
     // Para VERSUS mode: 1 canción de cada artista
     if (selectionType === 'versus' && versusConfig && room.versusSongsOption1 && room.versusSongsOption2) {
-      const songsOption1 = room.versusSongsOption1.filter((song, idx) => !room.versusUsedIndices1?.has(idx));
-      const songsOption2 = room.versusSongsOption2.filter((song, idx) => !room.versusUsedIndices2?.has(idx));
-
-      if (songsOption1.length === 0 || songsOption2.length === 0) {
-        console.log(`[Versus] Not enough songs: ${songsOption1.length} from option1, ${songsOption2.length} from option2`);
-        return null;
+      if (!room.versusSongsOption1.length || !room.versusSongsOption2.length) return null;
+      const left = room.versusSongsOption1;
+      const right = room.versusSongsOption2;
+      // Si ambos catálogos incluyen el mismo tema, los votos necesitan dos IDs distintos.
+      let a = left.length - 1;
+      let b = right.length - 1;
+      if (left[a].id === right[b].id) {
+        const other = right.findIndex(s => s.id !== left[a].id);
+        if (other >= 0) b = other;
+        else a = left.findIndex(s => s.id !== right[b].id);
+        if (a < 0) return null;
       }
-
-      // Seleccionar una canción al azar de cada artista
-      const song1 = songsOption1[Math.floor(Math.random() * songsOption1.length)];
-      const song2 = songsOption2[Math.floor(Math.random() * songsOption2.length)];
-
-      // Marcar como usadas
-      const idx1 = room.versusSongsOption1.indexOf(song1);
-      const idx2 = room.versusSongsOption2.indexOf(song2);
-      room.versusUsedIndices1?.add(idx1);
-      room.versusUsedIndices2?.add(idx2);
-
-      // Shuffle para que no siempre salga primero el artista 1
-      selectedSongs = [song1, song2].sort(() => Math.random() - 0.5);
+      const song1 = left.splice(a,1)[0];
+      const song2 = right.splice(b,1)[0];
+      sides = [song1.id, song2.id];
+      selectedSongs = fisherYatesShuffle([song1, song2]);
       console.log(`[Versus Round ${roundNumber}] Selected songs: ${song1.artist} - ${song1.name} and ${song2.artist} - ${song2.name}`);
     }
-    // Para year mode, obtener SOLO las canciones del año actual de esa ronda
-    else if (selectionType === 'year' && yearRange) {
-      const currentYear = yearRange.start + (roundNumber - 1);
-      if (currentYear > yearRange.end) {
-        console.log(`End of year range. Current year ${currentYear} exceeds end ${yearRange.end}`);
-        return null; // Ya pasamos el rango de años
-      }
-      console.log(`[Ronda ${roundNumber}] Fetching songs for year ${currentYear}...`);
-      const availableSongs = await deezer.searchByYear(currentYear, 100);
-      console.log(`[Ronda ${roundNumber}] Got ${availableSongs.length} songs for year ${currentYear}`);
-      
-      if (availableSongs.length < songsPerRound) {
-        console.log(`Not enough songs: ${availableSongs.length} < ${songsPerRound}`);
-        return null;
-      }
-      
-      const shuffled = [...availableSongs].sort(() => Math.random() - 0.5);
-      selectedSongs = shuffled.slice(0, songsPerRound);
-    } 
-    // Para decade mode, obtener SOLO las canciones de la década actual de esa ronda
-    else if (selectionType === 'decade' && decadeRange) {
-      const currentDecade = decadeRange.start + (roundNumber - 1) * 10;
-      if (currentDecade > decadeRange.end) {
-        console.log(`End of decade range. Current decade ${currentDecade} exceeds end ${decadeRange.end}`);
-        return null; // Ya pasamos el rango de décadas
-      }
-      console.log(`[Ronda ${roundNumber}] Fetching songs for decade ${currentDecade}s...`);
-      const availableSongs = await deezer.searchByDecade(currentDecade, currentDecade + 9, 100);
-      console.log(`[Ronda ${roundNumber}] Got ${availableSongs.length} songs for decade ${currentDecade}s`);
-      
-      if (availableSongs.length < songsPerRound) {
-        console.log(`Not enough songs: ${availableSongs.length} < ${songsPerRound}`);
-        return null;
-      }
-      
-      const shuffled = [...availableSongs].sort(() => Math.random() - 0.5);
-      selectedSongs = shuffled.slice(0, songsPerRound);
+    else if ((selectionType === 'year' && yearRange) || (selectionType === 'decade' && decadeRange)) {
+      const decade = selectionType === 'decade';
+      const step = decade ? 10 : 1;
+      const range = decade ? decadeRange! : yearRange!;
+      const period = range.start + (roundNumber - 1) * step;
+      if (period > range.end) return null;
+      const pending = upcoming.get(room);
+      upcoming.delete(room);
+      let songs = await (pending?.period === period ? pending.songs : loadPeriod(period, decade));
+      if (songs.length < songsPerRound) songs = await loadPeriod(period, decade);
+      if (room.gameConfig !== config || rooms.get(roomId) !== room || songs.length < songsPerRound) return null;
+      selectedSongs = fisherYatesShuffle(songs).slice(0, songsPerRound);
+      const next = period + step;
+      if (next <= range.end) upcoming.set(room, { period: next, songs: loadPeriod(next, decade) });
     }
     else {
       // Para otros modos (genre, artist, etc.), usar las canciones pre-cargadas
@@ -859,8 +530,8 @@ export async function generateRound(roomId: string): Promise<Round | null> {
       // En modo artista, NO usar artist distancing. Solo seleccionar canciones del pool.
       if (selectionType === 'artist') {
         console.log(`[SelectSongs] ARTIST MODE: Selecting ${songsPerRound} songs from ${availableSongs.length} available`);
-        const shuffled = availableSongs.sort(() => Math.random() - 0.5);
-        selectedSongs = shuffled.slice(0, songsPerRound);
+        selectedSongs = availableSongs.slice(0, songsPerRound);
+        rememberRound(room, selectedSongs, roundNumber === 1);
       } else {
         // MODE ESPECÍFICO: GENRE o VERSUS
         // Con múltiples artistas, usar artist distancing
@@ -892,6 +563,7 @@ export async function generateRound(roomId: string): Promise<Round | null> {
       selectedSongs.forEach(song => room.usedSongIds.add(song.id));
     }
     
+    if (!selectedSongs.length) return null;
     const round: Round = {
       roundNumber,
       songs: selectedSongs,
@@ -900,6 +572,7 @@ export async function generateRound(roomId: string): Promise<Round | null> {
       timerStarted: false,
     };
     
+    if (sides) versusOrder.set(round, sides);
     room.currentRound = round;
     console.log(`Created round ${roundNumber} with ${selectedSongs.length} songs`);
     return round;
@@ -955,6 +628,8 @@ export function submitVote(roomId: string, playerId: string, songId: string): bo
   const room = rooms.get(roomId);
   if (!room || !room.currentRound) return false;
   
+  if (!room.players.some(player => player.id === playerId) ||
+      !room.currentRound.songs.some(song => song.id === songId)) return false;
   // Si el jugador está esperando, no permitir voto
   if (room.waitingPlayers && room.waitingPlayers.has(playerId)) {
     console.log(`[submitVote] Player ${playerId} is waiting - vote rejected`);
@@ -993,13 +668,10 @@ export function resetGame(roomId: string): boolean {
   room.usedSongIds.clear();
   room.totalRounds = 0;
   room.isGameStarted = false;
-  room.yearSongPool = undefined;
-  room.yearSongLoadPromises = undefined;
-  room.currentYearIndex = undefined;
+  upcoming.delete(room);
+  room.artistRoundHistory?.clear();
   room.versusSongsOption1 = undefined;
   room.versusSongsOption2 = undefined;
-  room.versusUsedIndices1 = undefined;
-  room.versusUsedIndices2 = undefined;
   
   // Limpiar desconectados y jugadores esperando para nueva partida
   room.disconnectedPlayers?.clear();

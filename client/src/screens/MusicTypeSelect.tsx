@@ -24,38 +24,13 @@ export default function MusicTypeSelect({ onSelect, onBack }: MusicTypeSelectPro
       
       <div className="grid">
         {options.map((opt) => (
-          <button 
-            key={opt.type} 
+          <button
+            type="button"
+            key={opt.type}
+            className="btn btn--tile"
             onClick={() => onSelect(opt.type)}
-            style={{ 
-              padding: '1.5rem',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '1rem',
-              background: 'rgba(128, 22, 199, 0.1)',
-              border: '2px solid rgba(128, 22, 199, 0.2)',
-              borderRadius: '16px',
-              color: 'white',
-              cursor: 'pointer',
-              transition: 'all 0.3s',
-              minHeight: '140px',
-              justifyContent: 'center',
-              fontSize: '0.95rem',
-              fontWeight: 600,
-            }}
-            onMouseEnter={(e) => {
-              (e.currentTarget as HTMLButtonElement).style.borderColor = 'rgba(128, 22, 199, 0.5)';
-              (e.currentTarget as HTMLButtonElement).style.background = 'rgba(128, 22, 199, 0.2)';
-              (e.currentTarget as HTMLButtonElement).style.transform = 'translateY(-3px)';
-            }}
-            onMouseLeave={(e) => {
-              (e.currentTarget as HTMLButtonElement).style.borderColor = 'rgba(128, 22, 199, 0.2)';
-              (e.currentTarget as HTMLButtonElement).style.background = 'rgba(128, 22, 199, 0.1)';
-              (e.currentTarget as HTMLButtonElement).style.transform = 'translateY(0)';
-            }}
           >
-            <span style={{ color: 'var(--color-principal)', fontSize: '2rem' }}>{opt.icon}</span>
+            <span className="btn__icon">{opt.icon}</span>
             {opt.label}
           </button>
         ))}

@@ -1,13 +1,11 @@
 import { useState } from 'react';
-import Header from '../components/Header';
 import { Calendar, ArrowRight } from 'lucide-react';
 
 interface YearSelectProps {
   onSelect: (yearRange: { start: number; end: number }) => void;
-  onBack?: () => void;
 }
 
-export default function YearSelect({ onSelect, onBack }: YearSelectProps) {
+export default function YearSelect({ onSelect }: YearSelectProps) {
   const MIN_YEAR = 1960;
   const MAX_YEAR = 2025;
   const [startYear, setStartYear] = useState(2000);
@@ -46,8 +44,6 @@ export default function YearSelect({ onSelect, onBack }: YearSelectProps) {
 
   return (
     <div className="screen-container">
-      <Header onBack={onBack} showBackButton={!!onBack} />
-      
       <div className="icon-hero">
         <Calendar size={64} />
       </div>
@@ -179,7 +175,7 @@ export default function YearSelect({ onSelect, onBack }: YearSelectProps) {
           Rango seleccionado: <strong style={{ color: '#fff' }}>{rangeYears} años</strong>
         </p>
 
-        <button type="button" className="primary" onClick={handleSubmit}>
+        <button type="button" className="btn btn--primary btn--lg btn--block" onClick={handleSubmit}>
           CONFIRMAR RANGO <ArrowRight size={20} />
         </button>
       </div>

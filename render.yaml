@@ -1,13 +1,27 @@
+# Despliegue gratuito en Render (https://render.com)
+#
+# Un único servicio sirve la web Y los sockets, así que el cliente se conecta
+# al mismo dominio y no hay que configurar ninguna URL.
+#
+# Correcciones frente a la versión anterior de este archivo:
+#   - Se compila TAMBIÉN el cliente (antes solo el servidor, y la web
+#     nunca llegaba a construirse).
+#   - No se fija PORT: Render inyecta el suyo y el servidor ya lo respeta.
+#     Fijarlo a mano impedía que Render detectara el puerto abierto.
+#   - Se arranca desde la raíz del repo para que client/dist se encuentre.
 services:
   - type: web
-    name: save-or-eliminate-server
+    name: saveorkill
     runtime: node
     region: ohio
     plan: free
-    buildCommand: cd server && npm install && npm run build
-    startCommand: cd server && npm start
+    buildCommand: >-
+      npm install --prefix client &&
+      npm run build --prefix client &&
+      npm install --prefix server &&
+      npm run build --prefix server
+    startCommand: node server/dist/index.js
+    healthCheckPath: /health
     envVars:
       - key: NODE_ENV
         value: production
-      - key: PORT
-        value: 3001
