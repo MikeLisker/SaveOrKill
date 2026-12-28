@@ -333,7 +333,10 @@ io.on('connection', (socket) => {
       }
     } else {
       console.error('[start-game] StartGame FAILED');
-      io.to(roomId).emit('game-error', { message: 'No se pudo iniciar la partida.' });
+      const message = config.selectionType === 'artist'
+        ? 'No se pudieron cargar suficientes canciones del artista. Intenta de nuevo o elige menos canciones por ronda.'
+        : 'No se pudo iniciar la partida.';
+      io.to(roomId).emit('game-error', { message });
     }
   });
 

@@ -8,7 +8,7 @@ const MAX_ARTISTS_PER_GENRE = 60; // Máximo artistas por género (usa menos si 
 /**
  * Calcula un score de similitud entre dos nombres de artista (0-1)
  */
-function calculateMatchScore(requested: string, returned: string): number {
+export function calculateMatchScore(requested: string, returned: string): number {
   const norm1 = normalizeName(requested);
   const norm2 = normalizeName(returned);
   
@@ -45,7 +45,7 @@ function normalizeName(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]/g, '').trim();
 }
 
-function artistMatchesSelection(selectedArtist: string, actualArtist: string): boolean {
+export function artistMatchesSelection(selectedArtist: string, actualArtist: string): boolean {
   const selectedNormalized = normalizeName(selectedArtist);
   const actualNormalized = normalizeName(actualArtist);
 

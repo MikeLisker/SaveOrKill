@@ -1,3 +1,4 @@
+import { artistDeck, rememberRound } from './artistMode.js';
 import type { Room, Player, GameConfig, Round, Vote, Song } from './types.js';
 import * as deezer from './deezer.js';
 
@@ -336,15 +337,6 @@ async function fetchSongsForConfig(config: GameConfig): Promise<Song[]> {
         }
         break;
         
-      case 'artist':
-        if (config.artist) {
-          console.log(`[fetchSongsForConfig] Fetching by artist: ${config.artist}`);
-          const songs = await deezer.searchByArtist(config.artist, 300);
-          console.log(`[fetchSongsForConfig] Got ${songs.length} songs from artist search`);
-          return songs; // Sin filtros adicionales
-        }
-        break;
-        
       case 'decade':
         if (config.decadeRange) {
           const allSongs: Song[] = [];
@@ -598,7 +590,9 @@ export async function startGame(
     } else {
       // ---- Otros modos: pool global ----
       console.log(`[StartGame] Other mode (${config.selectionType}): fetching songs...`);
-      const allSongs = await fetchSongsForConfig(config);
+      const allSongs = config.selectionType === 'artist'
+        ? await artistDeck(room, config.artist ?? '', config.songsPerRound, calculateTotalRounds(config, 0))
+        : await fetchSongsForConfig(config);
       console.log(`[StartGame] Fetched ${allSongs.length} songs total`);
       
       // Filtrar ESTRICTAMENTE: solo canciones con previewUrl válida (no null, no vacío)
@@ -622,25 +616,15 @@ export async function startGame(
       
       room.totalRounds = calculateTotalRounds(config, room.allSongs.length);
       
-      // ============================================================
-      // LIMITACIÓN DE RONDAS: solo para modo ARTISTA normal (no para género ni década)
-      // ============================================================
       if (config.selectionType === 'artist') {
-        const songsPerRound = config.songsPerRound || 6;
-        const requiredSongs = room.totalRounds * songsPerRound;
-        
-        if (room.allSongs.length < requiredSongs) {
-          const maxAvailableRounds = Math.floor(room.allSongs.length / songsPerRound);
-          console.log(`[StartGame] ⚠️ LIMITED ROUNDS: Artist has insufficient songs!`);
-          console.log(`   - Available songs: ${room.allSongs.length}`);
-          console.log(`   - Songs per round: ${songsPerRound}`);
-          console.log(`   - Requested rounds: ${room.totalRounds}`);
-          console.log(`   - Required songs: ${requiredSongs}`);
-          console.log(`   - Max available rounds: ${maxAvailableRounds}`);
-          room.totalRounds = Math.max(1, maxAvailableRounds); // Al menos 1 ronda
+        room.totalRounds = room.allSongs.length / config.songsPerRound;
+        if (!room.totalRounds) {
+          resetGame(roomId);
+          return false;
         }
+        room.usedSongIds.clear();
       }
-      
+
       console.log(`[StartGame] Final config - Mode: ${config.selectionType}, selectedRounds: ${config.totalRounds}, calculatedRounds: ${room.totalRounds}, songsPerRound: ${config.songsPerRound}`);
       // Emitir progreso completado para otros modos
       if (onProgress) {
@@ -651,6 +635,7 @@ export async function startGame(
     console.log(`[StartGame] SUCCESS - totalRounds is ${room.totalRounds}`);
     return true;
   } catch (error) {
+    if (config.selectionType === 'artist') resetGame(roomId);
     console.error(`[StartGame] FAILED with error:`, error);
     return false;
   }
@@ -859,8 +844,8 @@ export async function generateRound(roomId: string): Promise<Round | null> {
       // En modo artista, NO usar artist distancing. Solo seleccionar canciones del pool.
       if (selectionType === 'artist') {
         console.log(`[SelectSongs] ARTIST MODE: Selecting ${songsPerRound} songs from ${availableSongs.length} available`);
-        const shuffled = availableSongs.sort(() => Math.random() - 0.5);
-        selectedSongs = shuffled.slice(0, songsPerRound);
+        selectedSongs = availableSongs.slice(0, songsPerRound);
+        rememberRound(room, selectedSongs, roundNumber === 1);
       } else {
         // MODE ESPECÍFICO: GENRE o VERSUS
         // Con múltiples artistas, usar artist distancing
