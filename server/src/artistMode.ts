@@ -1,3 +1,4 @@
+import { fisherYatesShuffle } from './shuffle.js';
 import axios from 'axios';
 import type { Room, Song } from './types.js';
 import { artistMatchesSelection, calculateMatchScore } from './deezer.js';
@@ -115,11 +116,7 @@ export function buildDeck(catalog: Catalog, count: number, history: Set<string>[
   const size = Math.min(count, top.length + albums.length);
   const hits = Math.min(top.length, Math.max(size - albums.length, Math.round(size * 0.6)));
   const deck = [...top.slice(top.length - hits), ...albums.slice(albums.length - (size - hits))];
-  for (let i = deck.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
-    [deck[i], deck[j]] = [deck[j], deck[i]];
-  }
-  return deck;
+  return fisherYatesShuffle(deck, random);
 }
 
 export async function artistDeck(room: Room, name: string, perRound: number, rounds: number) {

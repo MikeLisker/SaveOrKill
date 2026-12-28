@@ -4,7 +4,13 @@ import type { Song } from './types.js';
 let spotifyToken: string | null = null;
 let tokenExpiry: number = 0;
 
-async function getSpotifyToken(): Promise<string> {
+let tokenRequest: Promise<string> | undefined;
+function getSpotifyToken(): Promise<string> {
+  if (!tokenRequest) tokenRequest = requestToken().finally(() => { tokenRequest = undefined; });
+  return tokenRequest;
+}
+
+async function requestToken(): Promise<string> {
   if (spotifyToken && Date.now() < tokenExpiry) {
     return spotifyToken;
   }
@@ -20,6 +26,7 @@ async function getSpotifyToken(): Promise<string> {
     'https://accounts.spotify.com/api/token',
     'grant_type=client_credentials',
     {
+      timeout: 6000,
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
         Authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`,
@@ -263,7 +270,19 @@ async function resolveViaMusicBrainz(name: string, artist: string, isrc?: string
  * @param isrc Código ISRC de la grabación. Identifica la grabación exacta,
  *             sin ambigüedad por remasterizaciones o versiones en directo.
  */
-export async function findTrackUrl(
+const lookups = new Map<string, Promise<SpotifyLinkResult>>();
+
+// La precarga y los botones de todos los jugadores comparten la misma consulta.
+export function findTrackUrl(name: string, artist: string, isrc?: string) {
+  const key = JSON.stringify([name, artist, isrc]);
+  const current = lookups.get(key);
+  if (current) return current;
+  const request = resolveTrackUrl(name, artist, isrc).finally(() => lookups.delete(key));
+  lookups.set(key, request);
+  return request;
+}
+
+async function resolveTrackUrl(
   name: string,
   artist: string,
   isrc?: string
@@ -271,9 +290,10 @@ export async function findTrackUrl(
   const fallback: SpotifyLinkResult = { url: spotifySearchUrl(name, artist), exact: false };
   if (!name) return fallback;
 
-  const cacheKey = `${simplify(name)}::${simplify(artist)}`;
+  const cacheKey = isrc || `${simplify(name)}::${simplify(artist)}`;
   const cached = trackLinkCache.get(cacheKey);
   if (cached) return cached;
+  if (trackLinkCache.size >= 2000) trackLinkCache.delete(trackLinkCache.keys().next().value!);
 
   // Sin credenciales de Spotify: resolvemos por MusicBrainz.
   if (!process.env.SPOTIFY_CLIENT_ID || !process.env.SPOTIFY_CLIENT_SECRET) {

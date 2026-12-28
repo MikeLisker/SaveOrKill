@@ -198,10 +198,18 @@ export default function AudioReactiveBackground() {
     };
     document.addEventListener('visibilitychange', onVisibility);
 
+    let lastFrame = -Infinity;
     function tick(nowMs: number) {
-      resumeAudioContext();
+      const playing = isAudioPlaying();
+      // En menús basta con 30 fps. Con audio mantenemos hasta 60 fps.
+      if (nowMs - lastFrame < (playing ? 16 : 32)) {
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+      lastFrame = nowMs;
+      if (playing) resumeAudioContext();
 
-      const playingNow = isAudioPlaying();
+      const playingNow = playing;
       if (playingNow !== wasPlaying) {
         wasPlaying = playingNow;
         gsap.to(reactiveState, {

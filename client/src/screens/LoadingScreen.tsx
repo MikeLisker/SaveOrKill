@@ -7,17 +7,7 @@ interface LoadingScreenProps {
 
 export default function LoadingScreen({ progress }: LoadingScreenProps) {
   const [fakeProgress, setFakeProgress] = useState(0);
-  const [realProgressReceived, setRealProgressReceived] = useState(false);
-
-  useEffect(() => {
-    // Si recibimos progreso real con total > 1, lo usamos
-    // Si total === 1, significa que no hay progreso detallado, usamos fake progress
-    if (progress && progress.total > 1) {
-      setRealProgressReceived(true);
-    } else {
-      setRealProgressReceived(false);
-    }
-  }, [progress]);
+  const realProgressReceived = !!progress && progress.total > 1;
 
   useEffect(() => {
     // Usar fake progress si no tenemos progreso real detallado

@@ -70,9 +70,11 @@ function ensureContext(): AudioContext | null {
 }
 
 /** Reanuda el AudioContext si el navegador lo suspendió (política de autoplay). */
+let resuming = false;
 export function resumeAudioContext(): void {
-  if (audioContext && audioContext.state !== 'running') {
-    audioContext.resume().catch(() => {});
+  if (!resuming && audioContext?.state === 'suspended') {
+    resuming = true;
+    audioContext.resume().catch(() => {}).finally(() => { resuming = false; });
   }
 }
 
@@ -84,7 +86,13 @@ export function resumeAudioContext(): void {
  * fondo en modo simulado, sin tocar el <audio>.
  */
 export function registerAudioElement(el: HTMLAudioElement | null): void {
+  if (connectedElement && connectedElement !== el) {
+    sourceNodes.get(connectedElement)?.disconnect();
+    sourceNodes.delete(connectedElement);
+    connectedElement.removeEventListener('pause', pauseShadow);
+  }
   connectedElement = el;
+  el?.addEventListener('pause', pauseShadow);
   silentFrameCount = 0;
   bassHistory = [];
   beatEnergy = 0;
@@ -133,6 +141,9 @@ export function registerAudioElement(el: HTMLAudioElement | null): void {
  * como antes — cero riesgo para la reproducción real.
  */
 let shadowAudio: HTMLAudioElement | null = null;
+function pauseShadow() {
+  if (connectedElement?.paused) shadowAudio?.pause();
+}
 let shadowConnected = false;
 
 function ensureShadowAudio(ctx: AudioContext): HTMLAudioElement | null {

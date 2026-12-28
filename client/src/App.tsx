@@ -1,8 +1,8 @@
-import { useState, useEffect, useRef } from 'react';
+import { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react';
 import { socket, SERVER_URL } from './socket';
-import type { Room, Player, GameConfig, Round, Vote } from './types';
-import AudioReactiveBackground from './background/AudioReactiveBackground';
-import Header from './components/Header';
+import type { Room, GameConfig, Round, Vote } from './types';
+const AudioReactiveBackground = lazy(() => import('./background/AudioReactiveBackground'));
+import Header, { RoundHeading } from './components/Header';
 import Home from './screens/Home';
 import EnterName from './screens/EnterName';
 import Lobby from './screens/Lobby';
@@ -10,12 +10,11 @@ import GameModeSelect from './screens/GameModeSelect';
 import MusicSetupSelect from './screens/MusicSetupSelect';
 import GenreSelect from './screens/GenreSelect';
 import ArtistSelect from './screens/ArtistSelect';
-import YearSelect from './screens/YearSelect';
-import DecadeSelect from './screens/DecadeSelect';
 import VersusSelect from './screens/VersusSelect';
 import GamePlay from './screens/GamePlay';
+import { primeAudio } from './previewAudio';
 import VoteResults from './screens/VoteResults';
-import GameFinished from './screens/GameFinished';
+import GameFinished, { type Highlight, type GameStats } from './screens/GameFinished';
 import LoadingScreen from './screens/LoadingScreen';
 import WaitingForRound from './screens/WaitingForRound';
 
@@ -27,8 +26,6 @@ type Screen =
   | 'music-setup-select'
   | 'genre-select'
   | 'artist-select'
-  | 'year-select'
-  | 'decade-select'
   | 'versus-select'
   | 'loading'
   | 'gameplay'
@@ -36,39 +33,47 @@ type Screen =
   | 'game-finished'
   | 'waiting-for-round';
 
+interface RoundClock {
+  roundNumber: number;
+  previewElapsed: number | null;
+  votingElapsed: number | null;
+}
+const seatKeys = new Map<string,string>();
+function seatKey(roomId: string) {
+  try { return seatKeys.get(roomId) ?? sessionStorage.getItem('seat-' + roomId) ?? undefined; }
+  catch { return seatKeys.get(roomId); }
+}
+
+type Snapshot = Room & {stats?: GameStats; gameEnded?: boolean; highlight?: Highlight | null; results?: boolean; clock?: RoundClock};
+
 function App() {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [clock, setClock] = useState<{preview: number | null; voting: number | null}>({preview:null, voting:null});
+  const screenRef = useRef<Screen>('home');
   const [currentScreen, setCurrentScreen] = useState<Screen>('home');
+  screenRef.current = currentScreen;
   const [screenHistory, setScreenHistory] = useState<Screen[]>(['home']);
   const [room, setRoom] = useState<Room | null>(null);
-  const [playerName, setPlayerName] = useState('');
-  const [playerAvatar, setPlayerAvatar] = useState(0);
   const [pendingRoomId, setPendingRoomId] = useState<string | null>(null);
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [gameConfig, setGameConfig] = useState<Partial<GameConfig>>({});
   const [currentRound, setCurrentRound] = useState<Round | null>(null);
   const [totalRounds, setTotalRounds] = useState(0);
+  const requestedRoom = useRef<string | null>(null);
+  const [stats, setStats] = useState<GameStats>();
+  const [highlight, setHighlight] = useState<Highlight | null>(null);
   const [votes, setVotes] = useState<Vote[]>([]);
   const [loadingProgress, setLoadingProgress] = useState<{ loaded: number; total: number } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [isConnected, setIsConnected] = useState(socket.connected);
-  const isStartingGameRef = useRef(false);
+  const membership = useRef<{ roomId:string; playerId:string; playerName:string; playerAvatar:number } | null>(null);
+  const rememberPlayer = (state: Room) => {
+    const me = state.players.find(p => p.id === socket.id);
+    if (me) membership.current = {roomId:state.id, playerId:me.id, playerName:me.name, playerAvatar:me.avatar};
+  };
+
   const waitingForRoomRef = useRef<number | null>(null);
-
-  /**
-   * Los listeners de socket se registran UNA sola vez (useEffect con []), así
-   * que dentro de ellos `playerName` y compañía se quedaban congelados en su
-   * valor inicial ('' y null). La reconexión automática emitía por tanto un
-   * join-room con nombre vacío y nunca funcionaba. Con refs siempre leemos
-   * el valor actual.
-   */
-  const pendingRoomIdRef = useRef<string | null>(null);
-  const playerNameRef = useRef('');
-  const playerAvatarRef = useRef(0);
-
-  pendingRoomIdRef.current = pendingRoomId;
-  playerNameRef.current = playerName;
-  playerAvatarRef.current = playerAvatar;
 
   /**
    * "Centinela" en el historial del navegador.
@@ -96,17 +101,15 @@ function App() {
   /**
    * Ir a resultados una sola vez por ronda.
    *
-   * Puede dispararse por tres vías (el evento del servidor, el contador
-   * local y el "han votado todos"). Sin este candado se apilaban entradas
-   * duplicadas en el historial y el botón atrás se comportaba raro.
+   * El servidor cierra la ronda y el contador local sirve de respaldo.
    */
-  const roundEndedRef = useRef(false);
+  const roundEndedRef = useRef(true);
 
-  const showVoteResults = () => {
+  const showVoteResults = useCallback(() => {
     if (roundEndedRef.current) return;
     roundEndedRef.current = true;
-    navigateTo('vote-results');
-  };
+    setCurrentScreen('vote-results');
+  }, []);
 
   const goBack = () => {
     if (screenHistory.length > 1) {
@@ -127,6 +130,11 @@ function App() {
     }
     
     // Volver al inicio
+    requestedRoom.current = null;
+    membership.current = null;
+    setPendingRoomId(null);
+    setIsReconnecting(false);
+    roundEndedRef.current = true;
     setCurrentScreen('home');
     setScreenHistory(['home']);
   };
@@ -216,6 +224,10 @@ function App() {
   useEffect(() => {
     const onConnect = () => {
       setIsConnected(true);
+      const previous = membership.current;
+      if (previous && socket.id !== previous.playerId) {
+        socket.emit('reconnect-room', { ...previous, key:seatKey(previous.roomId) });
+      }
       setErrorMessage((prev) => (prev && prev.includes('servidor') ? null : prev));
     };
     const onDisconnect = () => setIsConnected(false);
@@ -270,105 +282,113 @@ function App() {
   }, []);
 
   useEffect(() => {
-    socket.on('room-created', (newRoom: Room) => {
+    const saveSeat = ({roomId,key}: {roomId:string;key:string}) => {
+      seatKeys.set(roomId,key);
+      try { sessionStorage.setItem('seat-' + roomId,key); } catch { /* modo privado */ }
+    };
+    socket.on('seat', saveSeat);
+    const enterLobby = (updatedRoom: Room) => {
       clearRoomWait();
-      setRoom(newRoom);
+      requestedRoom.current = null;
+      setErrorMessage(null);
+      rememberPlayer(updatedRoom);
+      setRoom(updatedRoom);
       setCurrentScreen('lobby');
-    });
+      setScreenHistory(['home','lobby']);
+    };
+    socket.on('room-created', enterLobby);
+    socket.on('room-joined', enterLobby);
+    socket.on('player-joined', setRoom);
+    const updatePlayers = ({ room }: { room: Room }) => setRoom(room);
+    socket.on('player-left', updatePlayers);
+    socket.on('host-transferred', updatePlayers);
+    socket.on('player-disconnected', updatePlayers);
+    socket.on('player-reconnected', updatePlayers);
 
-    socket.on('room-joined', (updatedRoom: Room) => {
+    const updateClock = (value?: RoundClock) => {
+      const now = Date.now();
+      setClock({
+        preview: value?.previewElapsed == null ? null : now - value.previewElapsed,
+        voting: value?.votingElapsed == null ? null : now - value.votingElapsed,
+      });
+    };
+    // Los listeners están montados antes de recibir la primera ronda.
+    socket.on('previews-started', updateClock);
+    socket.on('voting-started', updateClock);
+
+    const restore = (state: Snapshot) => {
+      if (membership.current?.roomId !== state.id && requestedRoom.current !== state.id) return;
+      if (!state.players.some(player => player.id === socket.id)) return;
+      requestedRoom.current = null;
+      setErrorMessage(null);
+      setIsReconnecting(false);
+      setStats(state.stats);
       clearRoomWait();
-      setRoom(updatedRoom);
-      setCurrentScreen('lobby');
-    });
-
-    socket.on('player-joined', (updatedRoom: Room) => {
-      setRoom(updatedRoom);
-    });
-
-    socket.on('player-left', ({ room, message }: { room: Room; message: string }) => {
-      setRoom(room);
-      console.log(message);
-    });
-
-    socket.on('host-transferred', ({ room, message }: { room: Room; message: string }) => {
-      setRoom(room);
-      console.log(message);
-    });
-
-    socket.on('player-disconnected', ({ room, message, canReconnect }: { room: Room; message: string; canReconnect: boolean }) => {
-      setRoom(room);
-      console.log(message, canReconnect ? '(puede reconectarse)' : '');
-    });
-
-    socket.on('player-reconnected', ({ room, message }: { room: Room; message: string }) => {
-      setRoom(room);
-      if (room.gameConfig) {
-        setGameConfig(room.gameConfig);
-      }
-      console.log(message);
-    });
-
-    socket.on('room-rejoined', (updatedRoom: Room & { waitingPlayers?: string[] }) => {
-      console.log('Room rejoined:', updatedRoom);
-      setRoom(updatedRoom);
-      if (updatedRoom.gameConfig) {
-        setGameConfig(updatedRoom.gameConfig);
-        console.log('GameConfig restored:', updatedRoom.gameConfig);
-      }
-      
-      // Obtener la ID del socket actual para verificar si está esperando
-      const currentPlayerId = socket.id || '';
-      const isCurrentPlayerWaiting = (updatedRoom.waitingPlayers?.includes(currentPlayerId)) || false;
-      
-      if (updatedRoom.isGameStarted && updatedRoom.currentRound) {
-        setCurrentRound(updatedRoom.currentRound);
-        setTotalRounds(updatedRoom.totalRounds);
-        
-        // Si el jugador está esperando, mostrar pantalla de espera
-        if (isCurrentPlayerWaiting) {
-          console.log('Player is waiting for next round');
-          setCurrentScreen('waiting-for-round');
-        } else {
-          setCurrentScreen('gameplay');
-          console.log('Restored to gameplay mode, round:', updatedRoom.currentRound.roundNumber);
+      rememberPlayer(state);
+      setRoom(state);
+      const round = state.currentRound;
+      const config = state.gameConfig;
+      const offset = (round?.roundNumber ?? 1) - 1;
+      setGameConfig({ ...config,
+        currentYear: config?.yearRange ? config.yearRange.start + offset : undefined,
+        currentDecade: config?.decadeRange ? config.decadeRange.start + 10 * offset : undefined
+      });
+      setCurrentRound(round);
+      setTotalRounds(state.totalRounds);
+      setHighlight(state.highlight ?? null);
+      setVotes(round?.votes ?? []);
+      updateClock(state.clock);
+      const waiting = state.waitingPlayers?.includes(socket.id ?? '');
+      roundEndedRef.current = !!waiting || !!state.results || !!state.gameEnded;
+      if (state.gameEnded) setCurrentScreen('game-finished');
+      else if (!round) setCurrentScreen('loading');
+      else if (waiting) setCurrentScreen('waiting-for-round');
+      else if (state.results) setCurrentScreen('vote-results');
+      else setCurrentScreen('gameplay');
+    };
+    socket.on('room-rejoined', restore);
+    socket.on('round-snapshot', restore);
+    let syncTimer: number | undefined;
+    const sync = () => {
+      window.clearTimeout(syncTimer);
+      if (document.hidden) return;
+      syncTimer = window.setTimeout(() => {
+        const id = membership.current?.roomId;
+        if (id && socket.connected && ['gameplay','vote-results','waiting-for-round','loading'].includes(screenRef.current)) {
+          socket.emit('sync-round', {roomId:id});
         }
-      } else {
-        // Si no hay ronda actual pero el juego empezó, mostrar pantalla de espera
-        console.log('Game started but no current round - showing loading screen');
-        setCurrentScreen('loading');
-      }
-    });
+      }, 60);
+    };
+    document.addEventListener('visibilitychange', sync);
+    window.addEventListener('pageshow', sync);
+    window.addEventListener('focus', sync);
 
     socket.on('game-loading', ({ loadedYears, totalYears }: { loadedYears: number; totalYears: number }) => {
       setLoadingProgress({ loaded: loadedYears, total: totalYears });
       setCurrentScreen('loading');
     });
 
-    socket.on('game-started', ({ round, totalRounds: total, currentYear, currentDecade, selectionType, mode }: { round: Round; totalRounds: number; currentYear?: number; currentDecade?: number; selectionType?: string; mode?: string }) => {
-      console.log('Game started event received:', { mode, selectionType, roundNumber: round.roundNumber });
+    const receiveRound = ({ round, clock, totalRounds: total, currentYear, currentDecade, selectionType, mode }: {
+      round: Round; clock: RoundClock; totalRounds: number; currentYear?: number | null; currentDecade?: number | null;
+      selectionType: GameConfig['selectionType']; mode: GameConfig['mode'];
+    }) => {
+      updateClock(clock);
       setCurrentRound(round);
       setTotalRounds(total);
-      if (currentYear !== undefined) {
-        setGameConfig(prev => ({ ...prev, currentYear, mode: mode as any }));
-      }
-      if (currentDecade !== undefined) {
-        setGameConfig(prev => ({ ...prev, currentDecade, mode: mode as any }));
-      }
-      if (selectionType !== undefined) {
-        setGameConfig(prev => ({ ...prev, selectionType: selectionType as any, mode: mode as any }));
-      }
-      if (mode !== undefined) {
-        setGameConfig(prev => ({ ...prev, mode: mode as any }));
-      }
+      setLoadingProgress(null);
+      setGameConfig(prev => ({ ...prev, currentYear: currentYear ?? undefined,
+        currentDecade: currentDecade ?? undefined, selectionType, mode }));
+      setVotes(round.votes);
       roundEndedRef.current = false;
       setCurrentScreen('gameplay');
-    });
+    };
+    socket.on('game-started', receiveRound);
+    socket.on('new-round', receiveRound);
 
     socket.on('game-error', ({ message }: { message: string }) => {
-      isStartingGameRef.current = false;
       setLoadingProgress(null);
       setCurrentScreen('lobby');
+      setScreenHistory(['home','lobby']);
       setErrorMessage(message);
     });
 
@@ -380,69 +400,45 @@ function App() {
       setCurrentRound((prev) => (prev ? { ...prev, isPaused } : prev));
     });
 
-    socket.on('vote-submitted', ({ votes: newVotes }: { votes: Vote[]; players: Player[] }) => {
+    socket.on('vote-submitted', ({ votes: newVotes }: { votes: Vote[] }) => {
       setVotes(newVotes);
     });
 
-    socket.on('new-round', ({ round, totalRounds: total, currentYear, currentDecade, selectionType, mode }: { round: Round; totalRounds: number; currentYear?: number; currentDecade?: number; selectionType?: string; mode?: string }) => {
-      setCurrentRound(round);
-      setTotalRounds(total);
-      if (currentYear !== undefined) {
-        setGameConfig(prev => ({ ...prev, currentYear }));
-      }
-      if (currentDecade !== undefined) {
-        setGameConfig(prev => ({ ...prev, currentDecade }));
-      }
-      if (selectionType !== undefined) {
-        setGameConfig(prev => ({ ...prev, selectionType: selectionType as any }));
-      }
-      if (mode !== undefined) {
-        setGameConfig(prev => ({ ...prev, mode: mode as any }));
-      }
-      setVotes([]);
-      roundEndedRef.current = false; // nueva ronda: se puede volver a cerrar
-      // Siempre mostrar gameplay en nueva ronda (el jugador ya no está esperando)
-      setCurrentScreen('gameplay');
-    });
-
-    // El servidor decide cuándo acaba la ronda. Así ningún jugador se queda
-    // colgado en la votación si perdió algún evento por el camino.
     socket.on('round-ended', () => {
       console.log('[App] round-ended recibido del servidor');
       showVoteResults();
     });
 
-    socket.on('game-finished', () => {
+    socket.on('game-finished', (result?: Highlight | null, summary?: GameStats) => {
+      setStats(summary);
+      setHighlight(result ?? null);
+      roundEndedRef.current = true;
       setCurrentScreen('game-finished');
     });
 
     socket.on('game-reset', (updatedRoom: Room) => {
-      isStartingGameRef.current = false;
-      setRoom(updatedRoom);
+      enterLobby(updatedRoom);
+      setStats(undefined);
+      setHighlight(null);
       setGameConfig({});
       setCurrentRound(null);
       setVotes([]);
-      setCurrentScreen('lobby');
     });
 
     socket.on('error', ({ message, canReconnect }: { message: string; canReconnect?: boolean }) => {
-      const roomId = pendingRoomIdRef.current;
-      const name = playerNameRef.current;
-
-      if (message === 'Hay una partida en curso. ¿Deseas reconectarte?' && canReconnect && roomId && name) {
-        // Intentar reconectar automáticamente con el nombre guardado
-        console.log('Intentando reconectar con nombre guardado:', name);
-        socket.emit('join-room', { roomId, playerName: name, playerAvatar: playerAvatarRef.current });
-      } else if (message.includes('Hay una partida en curso')) {
-        setErrorMessage('Hay una partida en curso. ¿Deseas reconectarte?');
-        setIsReconnecting(true);
-      } else {
-        clearRoomWait();
-        setErrorMessage(message);
+      clearRoomWait();
+      if (membership.current && membership.current.playerId !== socket.id) {
+        membership.current = null;
+        setRoom(null);
+        setCurrentScreen('home');
+        setScreenHistory(['home']);
       }
+      if (canReconnect) setIsReconnecting(true);
+      setErrorMessage(message);
     });
 
     return () => {
+      clearRoomWait();
       socket.off('room-created');
       socket.off('room-joined');
       socket.off('player-joined');
@@ -450,7 +446,15 @@ function App() {
       socket.off('host-transferred');
       socket.off('player-disconnected');
       socket.off('player-reconnected');
-      socket.off('room-rejoined');
+      socket.off('seat', saveSeat);
+      socket.off('room-rejoined', restore);
+      socket.off('round-snapshot', restore);
+      socket.off('previews-started', updateClock);
+      socket.off('voting-started', updateClock);
+      window.clearTimeout(syncTimer);
+      document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener('focus', sync);
+      window.removeEventListener('pageshow', sync);
       socket.off('game-loading');
       socket.off('game-started');
       socket.off('game-error');
@@ -472,7 +476,7 @@ function App() {
     if (roomIdFromUrl && roomIdFromUrl.length === 6) {
       setPendingRoomId(roomIdFromUrl);
       // No asumir reconexión - el servidor lo determinará
-      setIsReconnecting(false);
+      setIsReconnecting(!!seatKey(roomIdFromUrl));
       setCurrentScreen('enter-name');
       setScreenHistory(['home', 'enter-name']);
     }
@@ -484,7 +488,9 @@ function App() {
     switch (currentScreen) {
       case 'home':
         return <Home onAction={(action, roomId) => {
+          setIsReconnecting(!!roomId && !!seatKey(roomId));
           if (action === 'create') {
+            setPendingRoomId(null);
             navigateTo('enter-name');
           } else {
             setPendingRoomId(roomId || null);
@@ -496,9 +502,6 @@ function App() {
         return <EnterName
           isReconnect={isReconnecting}
           onSubmit={(name, avatar) => {
-            setPlayerName(name);
-            setPlayerAvatar(avatar);
-
             if (!socket.connected) {
               setErrorMessage(
                 `No hay conexión con el servidor (${SERVER_URL}). ` +
@@ -507,10 +510,11 @@ function App() {
               return;
             }
 
+            primeAudio(audioRef.current);
             startRoomWait();
-            // Siempre intentar unirse primero
+            requestedRoom.current = pendingRoomId;
             if (pendingRoomId) {
-              socket.emit('join-room', { roomId: pendingRoomId, playerName: name, playerAvatar: avatar });
+              socket.emit(isReconnecting ? 'reconnect-room' : 'join-room', { key:seatKey(pendingRoomId), roomId: pendingRoomId, playerName: name, playerAvatar: avatar });
             } else {
               socket.emit('create-room', { playerName: name, playerAvatar: avatar });
             }
@@ -591,24 +595,6 @@ function App() {
           }}
         />;
 
-      case 'year-select':
-        return <YearSelect
-          onSelect={(yearRange) => {
-            const config = { ...gameConfig, yearRange } as GameConfig;
-            navigateTo('loading');
-            socket.emit('start-game', { roomId: room!.id, config });
-          }}
-        />;
-
-      case 'decade-select':
-        return <DecadeSelect
-          onSelect={(decadeRange) => {
-            const config = { ...gameConfig, decadeRange } as GameConfig;
-            navigateTo('loading');
-            socket.emit('start-game', { roomId: room!.id, config });
-          }}
-        />;
-
       case 'loading':
         return <LoadingScreen progress={loadingProgress} />;
 
@@ -622,20 +608,26 @@ function App() {
         />;
 
       case 'gameplay':
-        return <GamePlay
+        return <GamePlay key={currentRound!.roundNumber}
+          audioRef={audioRef} clock={clock}
           round={currentRound!}
           totalRounds={totalRounds}
+          period={gameConfig.selectionType === 'year' && gameConfig.currentYear
+            ? 'Año ' + gameConfig.currentYear
+            : gameConfig.selectionType === 'decade' && gameConfig.currentDecade
+              ? 'Década ' + gameConfig.currentDecade + '–' + (gameConfig.currentDecade + 9)
+              : undefined}
           roomId={room!.id}
           isHost={isHost}
           gameMode={gameConfig.mode!}
           selectionType={gameConfig.selectionType}
-          currentYear={gameConfig.currentYear as number | undefined}
-          currentDecade={gameConfig.currentDecade as number | undefined}
+          votes={votes}
           onTimerEnd={showVoteResults}
         />;
 
       case 'vote-results':
         return <VoteResults
+          mode={gameConfig.mode!}
           round={currentRound!}
           players={room!.players}
           votes={votes}
@@ -648,8 +640,12 @@ function App() {
 
       case 'game-finished':
         return <GameFinished
+          stats={stats}
+          highlight={highlight}
           isHost={isHost}
-          roomId={room!.id}
+          round={currentRound}
+          mode={gameConfig.mode}
+          playerCount={room!.players.length}
           onPlayAgain={() => socket.emit('reset-game', { roomId: room!.id })}
         />;
 
@@ -668,9 +664,14 @@ function App() {
 
   return (
     <>
-      <AudioReactiveBackground />
-      <Header onBack={headerBack} showBackButton={!!headerBack} />
-      <div className="container">
+      <Suspense fallback={null}><AudioReactiveBackground /></Suspense>
+      <audio ref={audioRef} hidden preload="auto" />
+      <Header onBack={headerBack} showBackButton={!!headerBack}>
+        {currentScreen === 'gameplay' && currentRound && (
+          <RoundHeading mode={gameConfig.mode!} />
+        )}
+      </Header>
+      <div className="container" data-screen={currentScreen} key={currentScreen}>
         {/* Aviso permanente si no hay servidor: antes esto fallaba en silencio */}
         {!isConnected && (
           <div className="connection-banner" role="status">

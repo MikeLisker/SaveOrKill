@@ -2,9 +2,10 @@ import { useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { Calendar } from 'lucide-react';
 import SpotifyButton from '../components/SpotifyButton';
-import type { Round, Player, Vote } from '../types';
+import type { Round, Player, Vote, GameMode } from '../types';
 
 interface VoteResultsProps {
+  mode: GameMode;
   round: Round;
   players: Player[];
   votes: Vote[];
@@ -15,45 +16,17 @@ interface VoteResultsProps {
   onEndGame?: () => void;
 }
 
-export default function VoteResults({ round, votes, players, isHost, totalRounds, onNextRound, onEndGame }: VoteResultsProps) {
-  const getPlayerData = (playerId: string) => {
-    const player = players.find(p => p.id === playerId);
-    return {
-      name: player?.name || 'Desconocido',
-      avatar: player?.avatar || 1,
-      id: playerId
-    };
-  };
-
-  // Agrupar votos por canción
-  const votesByColor = () => {
-    const colorMap: Record<string, any> = {};
-    round.songs.forEach(song => {
-      colorMap[song.id] = {
-        song,
-        voters: votes
-          .filter(v => v.songId === song.id)
-          .map(v => ({
-            ...getPlayerData(v.playerId),
-            playerId: v.playerId
-          }))
-      };
-    });
-    return colorMap;
-  };
-
-  const allVotesByColor = votesByColor();
-  const songsWithVotes = Object.values(allVotesByColor).filter(item => item.voters.length > 0);
-  
-  // Obtener la canción con más votos para determinar colores
-  const maxVotes = Math.max(...songsWithVotes.map((item: any) => item.voters.length), 0);
-  
-  const getSongColor = (itemVoters: any[]) => {
-    if (itemVoters.length === maxVotes && maxVotes > 0) {
-      return 'var(--color-save)'; // Verde - se salva
-    }
-    return 'var(--color-eliminate)'; // Rojo - se elimina
-  };
+export default function VoteResults({ mode, round, votes, players, isHost, totalRounds, onNextRound, onEndGame }: VoteResultsProps) {
+  const songsWithVotes = round.songs.map(song => ({
+    song,
+    voters: votes.filter(v => v.songId === song.id).map(({playerId}) => {
+      const player = players.find(p => p.id === playerId);
+      return {playerId, name: player?.name ?? 'Desconocido', avatar: player?.avatar ?? 1};
+    })
+  })).filter(item => item.voters.length).sort((a,b) => b.voters.length - a.voters.length);
+  const maxVotes = songsWithVotes[0]?.voters.length ?? 0;
+  const getSongColor = (count: number) =>
+    (count === maxVotes) === (mode === 'save') ? 'var(--color-save)' : 'var(--color-eliminate)';
 
   // Barras de voto: arrancan en 0 y se llenan hasta su % real al revelar los
   // resultados, en cascada de la más votada a la menos (más claro que un
@@ -61,8 +34,7 @@ export default function VoteResults({ round, votes, players, isHost, totalRounds
   const barRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   useEffect(() => {
-    const ranked = [...songsWithVotes].sort((a: any, b: any) => b.voters.length - a.voters.length);
-    const tweens = ranked.map((item: any, index: number) => {
+    const tweens = songsWithVotes.map((item, index) => {
       const el = barRefs.current[item.song.id];
       if (!el) return null;
       const pct = votes.length > 0 ? (item.voters.length / votes.length) * 100 : 0;
@@ -102,11 +74,10 @@ export default function VoteResults({ round, votes, players, isHost, totalRounds
         {songsWithVotes.length > 0 ? (
           <div className={`vote-results-grid vote-results-count-${songsWithVotes.length}`}>
             {songsWithVotes
-              .sort((a: any, b: any) => b.voters.length - a.voters.length)
               .map((item: any) => {
                 const count = item.voters.length;
                 const percentage = votes.length > 0 ? (count / votes.length) * 100 : 0;
-                const barColor = getSongColor(item.voters);
+                const barColor = getSongColor(count);
 
                 return (
                   <div key={item.song.id} className="vote-result-card">

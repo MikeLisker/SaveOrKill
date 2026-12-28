@@ -1,0 +1,76 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { countRound, finishHighlight, resetHighlight } from '../dist/highlight.js';
+
+const round = (...ids) => ({
+  votes: ids.map((songId, playerId) => ({songId,playerId})),
+  songs: ['a','b','c'].map(id => ({id, name:id, artist:'Artist', albumArt:''}))
+});
+
+test('Final votes accumulate once across rounds and clear on reset', () => {
+  const room = { currentRound: round('a','a','a') };
+  countRound(room);
+  countRound(room);
+  room.currentRound = round('b','b','c');
+  assert.equal(finishHighlight(room).name,'a');
+  assert.equal(finishHighlight(room).votes,3);
+  resetHighlight(room);
+  room.currentRound = round();
+  assert.equal(finishHighlight(room),null);
+});
+
+test('Tie result stays identical on reconnect, excluding lower counts', () => {
+  const room = { currentRound: round('a','a','c') };
+  countRound(room);
+  room.currentRound = round('b','b');
+  const pick = finishHighlight(room);
+  assert.ok(['a','b'].includes(pick.name));
+  assert.equal(pick.votes,2);
+  assert.equal(finishHighlight(room),pick);
+});
+
+test('Same recording on a different release combines votes', () => {
+  const room = { currentRound: round('a','a') };
+  room.currentRound.songs[0].isrc = 'recording';
+  countRound(room);
+  room.currentRound = round('b','c','c');
+  room.currentRound.songs[1].isrc = 'recording';
+  assert.equal(finishHighlight(room).votes,3);
+});
+
+import { gameStats, recordTime, restoreVoter, versusOrder } from '../dist/highlight.js';
+
+test('Average first vote, including a player who reconnects and changes vote', () => {
+  const room = {players:[{id:'p',name:'Luz'},{id:'b',name:'Mar'}],currentRound:round('a')};
+  recordTime(room,'p',1000);
+  recordTime(room,'p',6000);
+  recordTime(room,'b',3000);
+  room.players[0].id='q';
+  restoreVoter(room,'p','q');
+  recordTime(room,'q',12000);
+  room.currentRound=round('b');
+  recordTime(room,'q',2000);
+  assert.deepEqual(gameStats(room).ranked, [
+    {name:'Luz',ms:1500,rounds:2}, {name:'Mar',ms:3000,rounds:1}
+  ]);
+  resetHighlight(room);
+  assert.equal(gameStats(room).ranked.length,0);
+});
+
+for (const type of ['year','artist','genre','decade']) {
+  test('Shuffled duel in ' + type + ' counts once, both modes and tie', () => {
+    const room = {gameConfig:{selectionType:'versus',mode:'save',
+      versusConfig:{type,option1:'A',option2:'B'}},currentRound:round('b','b','a')};
+    versusOrder.set(room.currentRound,['b','a']);
+    countRound(room);
+    countRound(room);
+    assert.equal(gameStats(room).duel.winner,'A');
+    room.gameConfig.mode='eliminate';
+    assert.equal(gameStats(room).duel.winner,'B');
+    room.currentRound=round('b');
+    versusOrder.set(room.currentRound,['a','b']);
+    countRound(room);
+    assert.equal(gameStats(room).duel.winner,null);
+    assert.deepEqual(gameStats(room).duel.votes,[2,2]);
+  });
+}

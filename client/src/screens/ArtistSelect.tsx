@@ -1,10 +1,7 @@
 import { useState, useEffect } from 'react';
 import { socket } from '../socket';
 
-interface Artist {
-  name: string;
-  image: string;
-}
+import { useCatalogSearch, type Artist } from '../useCatalogSearch';
 
 interface ArtistSelectProps {
   onSelect: (artist: string) => void;
@@ -13,32 +10,13 @@ interface ArtistSelectProps {
 export default function ArtistSelect({ onSelect }: ArtistSelectProps) {
   const [topArtists, setTopArtists] = useState<Artist[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<Artist[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
+  const [searchResults, isSearching] = useCatalogSearch<Artist>('artists', searchQuery);
 
   useEffect(() => {
     socket.emit('get-top-artists', (artists: Artist[]) => {
       setTopArtists(artists);
     });
   }, []);
-
-  // Búsqueda en tiempo real
-  useEffect(() => {
-    if (searchQuery.length >= 2) {
-      setIsSearching(true);
-      const timeout = setTimeout(() => {
-        socket.emit('search-artists', { query: searchQuery }, (results: Artist[]) => {
-          setSearchResults(results);
-          setIsSearching(false);
-        });
-      }, 500); // Debounce de 500ms
-
-      return () => clearTimeout(timeout);
-    } else {
-      setSearchResults([]);
-      setIsSearching(false);
-    }
-  }, [searchQuery]);
 
   const displayArtists = searchQuery.length >= 2 ? searchResults : topArtists;
 
@@ -75,7 +53,7 @@ export default function ArtistSelect({ onSelect }: ArtistSelectProps) {
                 >
                   {artist.image && (
                     <img
-                      src={artist.image}
+                      loading="lazy" decoding="async" src={artist.image}
                       alt=""
                       aria-hidden="true"
                       width={80}

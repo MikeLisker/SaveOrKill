@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { SERVER_URL } from '../socket';
 
 interface SpotifyButtonProps {
@@ -28,14 +28,6 @@ const SpotifyIcon = ({ size = 18 }: { size?: number }) => (
   </svg>
 );
 
-/**
- * Abre la canción en Spotify.
- *
- * El enlace exacto se pide al servidor nada más montar. Si el usuario hace
- * clic antes de que llegue, abrimos una pestaña en blanco de forma síncrona
- * —para que el navegador no la bloquee— y la redirigimos en cuanto tenemos
- * la URL definitiva.
- */
 export default function SpotifyButton({
   name,
   artist,
@@ -43,10 +35,10 @@ export default function SpotifyButton({
   variant = 'full',
   className = '',
 }: SpotifyButtonProps) {
-  const cacheKey = `${name}::${artist}`;
+  const cacheKey = isrc || `${name}::${artist}`;
   const [href, setHref] = useState(() => linkCache.get(cacheKey) ?? searchFallback(name, artist));
   const [resolved, setResolved] = useState(() => linkCache.has(cacheKey));
-  const cancelled = useRef(false);
+
 
   const endpoint = () => {
     const params = new URLSearchParams({ name, artist: artist || '' });
@@ -55,8 +47,8 @@ export default function SpotifyButton({
   };
 
   useEffect(() => {
-    cancelled.current = false;
-    const key = `${name}::${artist}`;
+    const controller = new AbortController();
+    const key = cacheKey;
 
     const cachedLink = linkCache.get(key);
     if (cachedLink) {
@@ -68,10 +60,10 @@ export default function SpotifyButton({
     setHref(searchFallback(name, artist));
     setResolved(false);
 
-    fetch(endpoint())
+    fetch(endpoint(), { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (cancelled.current || !data?.url) return;
+        if (controller.signal.aborted || !data?.url) return;
         if (data.exact) linkCache.set(key, data.url);
         setHref(data.url);
         setResolved(!!data.exact);
@@ -81,7 +73,7 @@ export default function SpotifyButton({
       });
 
     return () => {
-      cancelled.current = true;
+      controller.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [name, artist, isrc]);

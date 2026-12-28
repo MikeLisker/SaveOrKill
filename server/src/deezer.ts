@@ -1,8 +1,31 @@
+import { fisherYatesShuffle } from './shuffle.js';
 import axios from 'axios';
 import type { Song } from './types.js';
 
+// Sólo metadatos. Las muestras aleatorias se vuelven a elegir en cada partida.
+type Metadata = { data: { data: any[] } };
+const pending = new Map<string, Promise<Metadata>>();
+const catalog = new Map<string, { expires: number; value: Metadata }>();
+async function metadata(url: string, options: {params?: Record<string, unknown>} = {}): Promise<Metadata> {
+  const key = url + JSON.stringify(options.params);
+  const hit = catalog.get(key);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const running = pending.get(key);
+  if (running) return running;
+  const request = axios.get(url, { ...options, timeout: 6000 }).then(({data}) => {
+    if (data?.error) console.warn('[Deezer]', data.error.code, data.error.type);
+    const value = { data: { data: Array.isArray(data?.data) ? data.data : [] } };
+    if (value.data.data.length) {
+      if (catalog.size >= 512) catalog.delete(catalog.keys().next().value!);
+      catalog.set(key, {expires: Date.now() + 300000, value});
+    }
+    return value;
+  }).finally(() => pending.delete(key));
+  pending.set(key, request);
+  return request;
+}
+
 const DEEZER_API = 'https://api.deezer.com';
-const ITUNES_API = 'https://itunes.apple.com/search';
 const MAX_ARTISTS_PER_GENRE = 60; // Máximo artistas por género (usa menos si no hay 60)
 
 /**
@@ -74,7 +97,7 @@ export function artistMatchesSelection(selectedArtist: string, actualArtist: str
 
   return calculateMatchScore(selectedArtist, actualArtist) >= 0.95;
 }
-const trackYearCache = new Map<string, number | null>();
+
 
 const TITLE_BLOCKLIST = [
   'remix', 'remaster', 'remastered', 'live', 'edit', 'radio edit', 'extended',
@@ -83,13 +106,7 @@ const TITLE_BLOCKLIST = [
 ];
 
 
-function extractYearFromDate(value?: string): number | undefined {
-  if (!value || value.length < 4) return undefined;
-  const parsed = parseInt(value.substring(0, 4));
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
-
-function shouldRejectTitle(title: string, year?: number): boolean {
+function shouldRejectTitle(title: string): boolean {
   const normalized = title.toLowerCase();
 
   if (TITLE_BLOCKLIST.some(word => normalized.includes(word))) {
@@ -97,21 +114,6 @@ function shouldRejectTitle(title: string, year?: number): boolean {
   }
 
   return false;
-}
-
-function getTrackAndAlbumYear(track: any): { trackYear: number | undefined; albumYear: number | undefined } {
-  return {
-    trackYear: extractYearFromDate(track?.release_date),
-    albumYear: extractYearFromDate(track?.album?.release_date),
-  };
-}
-
-function isStrictYearMatch(year: number, trackYear: number | undefined, albumYear: number | undefined): boolean {
-  // Preferimos año del track; solo usar álbum si trackYear no existe.
-  if (trackYear !== undefined) {
-    return trackYear === year;
-  }
-  return albumYear === year;
 }
 
 function normalizeSongIdentity(name: string, artist: string): string {
@@ -147,91 +149,6 @@ function dedupeByIdentity(songs: Song[]): Song[] {
   return output;
 }
 
-async function resolveTrackYear(track: any): Promise<number | null> {
-  const trackId = track?.id?.toString();
-  if (!trackId) return null;
-
-  if (trackYearCache.has(trackId)) {
-    return trackYearCache.get(trackId) ?? null;
-  }
-
-  const fastTrackYear = extractYearFromDate(track.release_date);
-  if (fastTrackYear) {
-    trackYearCache.set(trackId, fastTrackYear);
-    return fastTrackYear;
-  }
-
-  const fastAlbumYear = extractYearFromDate(track.album?.release_date);
-  if (fastAlbumYear) {
-    trackYearCache.set(trackId, fastAlbumYear);
-    return fastAlbumYear;
-  }
-
-  try {
-    const detail = await axios.get(`${DEEZER_API}/track/${trackId}`);
-    const detailYear = extractYearFromDate(detail.data?.release_date)
-      ?? extractYearFromDate(detail.data?.album?.release_date);
-    trackYearCache.set(trackId, detailYear ?? null);
-    return detailYear ?? null;
-  } catch {
-    trackYearCache.set(trackId, null);
-    return null;
-  }
-}
-
-async function searchItunesByYear(year: number, limit: number): Promise<Song[]> {
-  const collected: Song[] = [];
-  const seen = new Set<string>();
-  const terms = [`${year} hits`, `top songs ${year}`, `best songs ${year}`];
-
-  for (const term of terms) {
-    if (collected.length >= limit) break;
-
-    try {
-      const response = await axios.get(ITUNES_API, {
-        params: {
-          term,
-          entity: 'song',
-          country: 'US',
-          limit: 200,
-        },
-        timeout: 7000,
-      });
-
-      const items = response.data?.results ?? [];
-      for (const item of items) {
-        if (collected.length >= limit) break;
-        if (!item?.previewUrl) continue;
-
-        const releaseYear = extractYearFromDate(item.releaseDate);
-        if (releaseYear !== year) continue;
-        if (shouldRejectTitle(item.trackName ?? '', year)) continue;
-
-        const id = `itunes-${item.trackId ?? `${item.artistName}-${item.trackName}`}`;
-        if (seen.has(id)) continue;
-        seen.add(id);
-
-        collected.push({
-          id,
-          name: item.trackName,
-          artist: item.artistName,
-          previewUrl: item.previewUrl,
-          albumArt: item.artworkUrl100?.replace('100x100bb', '600x600bb') || '',
-          spotifyUrl: item.trackViewUrl || '',
-          isrc: undefined,
-          releaseYear: year,
-        });
-      }
-    } catch (error) {
-      const status = (error as any)?.response?.status;
-      console.warn(`iTunes year fallback failed for ${year} / ${term}${status ? ` (status ${status})` : ''}`);
-    }
-  }
-
-  return collected;
-}
-
-// Mapeo de géneros a artistas clave 100% confiables para búsqueda pura
 // ALIASING: Artistas que tienen variaciones de nombre en Deezer
 const ARTIST_NAME_ALIASES: { [key: string]: string[] } = {
   'The Beatles': ['The Beatles', 'Beatles', 'The Fab Four'],
@@ -688,37 +605,6 @@ const GENRE_ARTISTS: { [key: string]: string[] } = {
 
 // Mapeo de géneros a IDs de Deezer (solo como referencia, no se usa)
 
-// Mapeo de géneros a términos de búsqueda (solo como fallback)
-const GENRE_SEARCH_TERMS: { [key: string]: string[] } = {
-  'reggae': ['reggae music', 'bob marley', 'wailers', 'reggae classic', 'roots reggae'],
-  'reggaeton': ['reggaeton', 'perreo', 'dembow', 'reggaeton latino', 'reggaeton hits'],
-  'salsa': ['salsa music', 'salsa cubana', 'salsa dance', 'salsa hits', 'orchestras salsa'],
-  'vallenato': ['vallenato', 'carlos vives', 'juan luis guerra', 'cumbia vallenato', 'accordion'],
-  'bachata': ['bachata', 'juan luis guerra', 'aventura', 'bachata dominicana', 'bachata hits'],
-  'cumbia': ['cumbia music', 'cumbia colombiana', 'cumbia tradicional', 'cumbia hits', 'cumbia dance'],
-  'merengue': ['merengue', 'juan luis guerra', 'merengue dominicano', 'merengue hits', 'merengue dance'],
-  'tango': ['tango music', 'carlos gardel', 'tango argentino', 'tango hits', 'tango dancing'],
-};
-
-// Función helper para obtener términos de búsqueda para un género (fallback)
-function getSearchTerms(genre: string): string[] {
-  const genreKey = genre.toLowerCase();
-  
-  // Si existe un mapeo específico, usarlo
-  if (GENRE_SEARCH_TERMS[genreKey]) {
-    return GENRE_SEARCH_TERMS[genreKey];
-  }
-  
-  // Si no, generar términos automáticos
-  return [
-    genre,
-    `${genre} hits`,
-    `${genre} music`,
-    `best ${genre}`,
-    `top ${genre}`
-  ];
-}
-
 // Mapeo de años a IDs de playlist en Deezer
 const yearPlaylistMap: Record<number, string> = {
   1960: '15049579303',
@@ -799,7 +685,7 @@ async function getArtistTracksHybrid(artistId: number, artistName: string, limit
   try {
     console.log(`\n  [ÁLBUMES] Muestreando catálogo por álbum (limit: ${limit})...`);
 
-    const albumTracks = await getAllTracksFromArtistAlbums(artistId, artistName, Math.max(limit, 150));
+    const albumTracks = await getAllTracksFromArtistAlbums(artistId, artistName, limit);
 
     if (albumTracks.length >= limit) {
       console.log(`  ✓ RESULTADO: ${albumTracks.length} canciones desde álbumes`);
@@ -808,7 +694,7 @@ async function getArtistTracksHybrid(artistId: number, artistName: string, limit
 
     console.log(`  ⚠️ Álbumes insuficientes (${albumTracks.length} < ${limit}). Usando top tracks como respaldo...`);
 
-    const topTracksResponse = await axios.get(`${DEEZER_API}/artist/${artistId}/top`, {
+    const topTracksResponse = await metadata(`${DEEZER_API}/artist/${artistId}/top`, {
       params: { limit: Math.max(75, limit) }
     });
 
@@ -844,24 +730,12 @@ async function getArtistTracksHybrid(artistId: number, artistName: string, limit
   }
 }
 
-/**
- * Fisher-Yates shuffle
- */
-function fisherYatesShuffle<T>(array: T[]): T[] {
-  const result = [...array];
-  for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [result[i], result[j]] = [result[j], result[i]];
-  }
-  return result;
-}
-
-async function getAllTracksFromArtistAlbums(artistId: number, artistName: string, limit: number = 50, isHybridBackup: boolean = false): Promise<Song[]> {
+async function getAllTracksFromArtistAlbums(artistId: number, artistName: string, limit: number = 50): Promise<Song[]> {
   try {
     console.log(`\n=== NUEVA PARTIDA - Artist ID: ${artistId} ===`);
     
     // Paso 1: Obtener TODOS los álbumes del artista
-    const albumsResponse = await axios.get(`${DEEZER_API}/artist/${artistId}/albums`, {
+    const albumsResponse = await metadata(`${DEEZER_API}/artist/${artistId}/albums`, {
       params: { limit: 100 }
     });
 
@@ -870,17 +744,17 @@ async function getAllTracksFromArtistAlbums(artistId: number, artistName: string
       return [];
     }
 
-    const albums = albumsResponse.data.data;
+    const albums = fisherYatesShuffle<any>(albumsResponse.data.data);
     console.log(`✓ Found ${albums.length} albums for artist`);
 
     // Paso 2: Tomar una muestra pequeña de cada álbum para cubrir más catálogo.
     const allCandidates: Song[] = [];
-    const songsPerAlbum = Math.max(1, Math.min(3, Math.ceil(limit / Math.max(albums.length, 1))));
+    const songsPerAlbum = Math.max(1, Math.min(3, Math.ceil(Math.max(150, limit) / Math.max(albums.length, 1))));
     console.log(`✓ Sampling up to ${songsPerAlbum} songs per album`);
 
-    const albumFetchPromises = albums.map(async (album: any) => {
+    const sampleAlbum = async (album: any) => {
       try {
-        const tracksResponse = await axios.get(`${DEEZER_API}/album/${album.id}/tracks`, {
+        const tracksResponse = await metadata(`${DEEZER_API}/album/${album.id}/tracks`, {
           params: { limit: 100 }
         });
 
@@ -906,84 +780,18 @@ async function getAllTracksFromArtistAlbums(artistId: number, artistName: string
       } catch (e) {
         console.error(`Error fetching album ${album.id}:`, e);
       }
-    });
+    };
 
-    await Promise.all(albumFetchPromises);
-    console.log(`✓ Fetched ${allCandidates.length} total candidate tracks from all albums`);
-
-    if (allCandidates.length === 0) {
-      console.log(`No valid tracks found`);
-      return [];
+    // Orden aleatorio de discos, misma cuota por disco. Evita consultar el resto
+    // de la discografía cuando ya hay suficientes candidatas para este artista.
+    let unique: Song[] = [];
+    for (let i = 0; i < albums.length && unique.length < limit;) {
+      const batch = Math.min(8, Math.max(3, Math.ceil((limit - unique.length) / songsPerAlbum)));
+      await Promise.all(albums.slice(i, i + batch).map(sampleAlbum));
+      i += batch;
+      unique = dedupeByIdentity(allCandidates);
     }
-
-    // Paso 3: Seleccionar un pool aleatorio amplio del catálogo completo
-    const poolSize = Math.min(Math.max(150, limit), allCandidates.length);
-    const pool: Song[] = [];
-    const usedIndices = new Set<number>();
-
-    while (pool.length < poolSize) {
-      const randomIndex = Math.floor(Math.random() * allCandidates.length);
-      if (!usedIndices.has(randomIndex)) {
-        pool.push(allCandidates[randomIndex]);
-        usedIndices.add(randomIndex);
-      }
-    }
-
-    console.log(`✓ Selected ${poolSize} random tracks from ${allCandidates.length} candidates`);
-
-    // Paso 4: Deduplicar y filtrar - Si hay duplicados, buscar reemplazos EN TODAS LAS CANCIONES
-    const finalTracks: Song[] = [];
-    const seen = new Set<string>();
-
-    for (const track of pool) {
-      const trackIdentity = normalizeSongIdentity(track.name, track.artist);
-
-      if (seen.has(trackIdentity)) {
-        console.log(`  ⚠️ Duplicate found: "${track.name}" - replacing...`);
-        
-        // Buscar un reemplazo de allCandidates que no esté duplicado
-        let replacement = null;
-        const availableIndices = Array.from({ length: allCandidates.length }, (_, i) => i);
-        
-        while (replacement === null && availableIndices.length > 0) {
-          const randomIdx = Math.floor(Math.random() * availableIndices.length);
-          const candidateIdx = availableIndices[randomIdx];
-          const candidate = allCandidates[candidateIdx];
-          const candidateIdentity = normalizeSongIdentity(candidate.name, candidate.artist);
-
-          if (!seen.has(candidateIdentity)) {
-            replacement = candidate;
-          }
-          availableIndices.splice(randomIdx, 1);
-        }
-
-        if (replacement) {
-          const replacementIdentity = normalizeSongIdentity(replacement.name, replacement.artist);
-          seen.add(replacementIdentity);
-          finalTracks.push(replacement);
-          console.log(`  ✓ Replaced with: "${replacement.name}"`);
-          if (finalTracks.length >= limit) break;
-        }
-      } else {
-        seen.add(trackIdentity);
-        finalTracks.push(track);
-        if (finalTracks.length >= limit) break;
-      }
-    }
-
-    console.log(`✓ Deduplication complete: ${finalTracks.length} tracks after filtering`);
-
-    // Paso 5: Shuffle final - orden aleatorio para esta partida
-    for (let i = finalTracks.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [finalTracks[i], finalTracks[j]] = [finalTracks[j], finalTracks[i]];
-    }
-
-    const resultTracks = finalTracks.slice(0, limit);
-    console.log(`✓ Final result: ${resultTracks.length} shuffled tracks for this game`);
-    console.log(`=== PARTIDA LISTA ===\n`);
-
-    return resultTracks;
+    return fisherYatesShuffle(unique).slice(0, limit);
   } catch (error) {
     console.error('Error in getAllTracksFromArtistAlbums:', error);
     return [];
@@ -995,7 +803,7 @@ export async function searchByArtist(artistName: string, limit: number = 50): Pr
     console.log(`[searchByArtist] Searching: ${artistName}`);
     
     // Buscar artista - revisar más resultados para encontrar mejor match
-    const artistSearch = await axios.get(`${DEEZER_API}/search/artist`, {
+    const artistSearch = await metadata(`${DEEZER_API}/search/artist`, {
       params: {
         q: artistName,
         limit: 50  // Aumentado a 50 para evaluar múltiples opciones
@@ -1007,8 +815,8 @@ export async function searchByArtist(artistName: string, limit: number = 50): Pr
       return [];
     }
 
-    // NUEVA LÓGICA: Ordenar por followers (descendente), luego verificar match
-    const artistsByFollowers = artistSearch.data.data.sort((a: any, b: any) => {
+
+    const artistsByFollowers = [...artistSearch.data.data].sort((a: any, b: any) => {
       return (b.nb_fan || 0) - (a.nb_fan || 0);
     });
 
@@ -1082,7 +890,7 @@ export async function searchByGenre(genre: string, limit: number = 2000): Promis
 
       try {
         // Buscar artista - revisar más resultados para encontrar mejor match
-        const artistSearch = await axios.get(`${DEEZER_API}/search/artist`, {
+        const artistSearch = await metadata(`${DEEZER_API}/search/artist`, {
           params: {
             q: artistName,
             limit: 50
@@ -1094,24 +902,13 @@ export async function searchByGenre(genre: string, limit: number = 2000): Promis
           continue;
         }
 
-        // NUEVA LÓGICA: Ordenar por followers (descendente), tomar El PRIMERO con score >= 0.4
-        const artistsByFollowers = artistSearch.data.data.sort((a: any, b: any) => {
+
+        const artistsByFollowers = [...artistSearch.data.data].sort((a: any, b: any) => {
           return (b.nb_fan || 0) - (a.nb_fan || 0);
         });
 
-        let bestArtist = null;
-        let bestScore = -1;
-
-        // MÁS ESTRICTO: Búsqueda de género - threshold 0.80 (requiere match cercano)
-        for (const candidate of artistsByFollowers) {
-          const score = calculateMatchScore(artistName, candidate.name);
-          if (score >= 0.80) {
-            bestArtist = candidate;
-            bestScore = score;
-            break;
-          }
-        }
-
+        const bestArtist = artistsByFollowers.find(candidate =>
+          calculateMatchScore(artistName, candidate.name) >= 0.80);
         if (!bestArtist) {
           console.warn(`✗ ${artistName}: No matches found (threshold: 0.80)`);
           continue;
@@ -1200,7 +997,7 @@ export async function searchGenreForVersus(genre: string, songCount: number = 20
     for (const artistName of shuffledArtists) {
       try {
         // Buscar artista - revisar más resultados para encontrar mejor match
-        const artistSearch = await axios.get(`${DEEZER_API}/search/artist`, {
+        const artistSearch = await metadata(`${DEEZER_API}/search/artist`, {
           params: {
             q: artistName,
             limit: 50
@@ -1212,22 +1009,13 @@ export async function searchGenreForVersus(genre: string, songCount: number = 20
           continue;
         }
 
-        // NUEVA LÓGICA: Ordenar por followers (descendente), tomar el PRIMERO con score >= 0.4
-        const artistsByFollowers = artistSearch.data.data.sort((a: any, b: any) => {
+
+        const artistsByFollowers = [...artistSearch.data.data].sort((a: any, b: any) => {
           return (b.nb_fan || 0) - (a.nb_fan || 0);
         });
 
-        let bestArtist = null;
-
-        // MÁS ESTRICTO: Búsqueda de género - threshold 0.80 (requiere match cercano)
-        for (const candidate of artistsByFollowers) {
-          const score = calculateMatchScore(artistName, candidate.name);
-          if (score >= 0.80) {
-            bestArtist = candidate;
-            break;
-          }
-        }
-
+        const bestArtist = artistsByFollowers.find(candidate =>
+          calculateMatchScore(artistName, candidate.name) >= 0.80);
         if (!bestArtist) {
           console.warn(`[VERSUS MODE] ✗ Artist not found: ${artistName} (threshold: 0.80)`);
           continue;
@@ -1270,116 +1058,36 @@ export async function searchGenreForVersus(genre: string, songCount: number = 20
   }
 }
 
-export async function searchByYear(year: number, limit: number = 100): Promise<Song[]> {
+async function playlistSongs(year: number, limit: number): Promise<Song[]> {
+  const playlist = yearPlaylistMap[year];
+  if (!playlist) return [];
   try {
-    const playlistId = yearPlaylistMap[year];
-
-    if (!playlistId) {
-      console.log(`No playlist configured for year ${year}`);
-      return [];
-    }
-
-    console.log(`Fetching playlist for year ${year} (ID: ${playlistId})...`);
-
-    try {
-      const res = await axios.get(`${DEEZER_API}/playlist/${playlistId}/tracks`, {
-        params: {
-          limit: 30, // Cada playlist tiene 25-30 canciones
-        },
-      });
-
-      if (!res.data.data || res.data.data.length === 0) {
-        console.log(`No tracks found in playlist for year ${year}`);
-        return [];
-      }
-
-      // Filtrar solo los que tienen preview
-      const allTracks = res.data.data.filter((t: any) => t.preview);
-
-      console.log(`Got ${allTracks.length} tracks from playlist for year ${year}`);
-
-      // Ordenar por popularidad
-      allTracks.sort((a: any, b: any) => (b.nb_fan || 0) - (a.nb_fan || 0));
-
-      // Mapear y filtrar
-      const tracks = allTracks
-        .filter((track: any) => track.preview && track.title && track.artist)
-        .map((track: any) => ({
-          id: track.id.toString(),
-          name: track.title,
-          artist: track.artist.name,
-          previewUrl: track.preview,
-          albumArt: track.album?.cover_big || track.album?.cover_medium || track.album?.cover || '',
-          spotifyUrl: track.link,
-          isrc: track.isrc,
-        }));
-
-      console.log(
-        `Final: ${tracks.length} songs from year ${year} (from playlist)`
-      );
-      return tracks;
-    } catch (e) {
-      console.error(`Error fetching playlist for year ${year}:`, (e as any).message);
-      return [];
-    }
+    const response = await metadata(DEEZER_API + '/playlist/' + playlist + '/tracks', {params:{limit}});
+    return response.data.data.filter(track => track.preview && track.title && track.artist?.name)
+      .map(track => ({
+        id: String(track.id), name: track.title, artist: track.artist.name, previewUrl: track.preview,
+        albumArt: track.album?.cover_big || track.album?.cover_medium || track.album?.cover || '',
+        spotifyUrl: track.link, isrc: track.isrc,
+      }));
   } catch (error) {
-    console.error('Error in searchByYear:', error);
+    console.warn('[Deezer] Error al consultar lista', year, (error as Error).message);
     return [];
   }
 }
 
+// Las listas anuales del juego incluyen hasta treinta canciones.
+export async function searchByYear(year: number, _limit: number = 30): Promise<Song[]> {
+  return playlistSongs(year, 30);
+}
+
 export async function searchByDecade(startYear: number, endYear: number, limit: number = 50): Promise<Song[]> {
-  try {
-    const decade = `${Math.floor(startYear / 10) * 10}s`;
-    console.log(`Searching Deezer for decade: ${decade} (years ${startYear}-${endYear})`);
-    
-    const allSongs: Song[] = [];
-    
-    // Obtener canciones de cada año en la década
-    for (let year = startYear; year <= endYear; year++) {
-      const yearPlaylistId = yearPlaylistMap[year];
-      
-      if (!yearPlaylistId) {
-        console.log(`No playlist found for year ${year}`);
-        continue;
-      }
-      
-      try {
-        const response = await axios.get(`${DEEZER_API}/playlist/${yearPlaylistId}/tracks`, {
-          params: { limit: limit }
-        });
-        
-        if (response.data.data && response.data.data.length > 0) {
-          const yearTracks = response.data.data
-            .filter((track: any) => track.preview)
-            .map((track: any) => ({
-              id: track.id.toString(),
-              name: track.title,
-              artist: track.artist.name,
-              previewUrl: track.preview,
-              albumArt:
-                track.album?.cover_big ||
-                track.album?.cover_medium ||
-                track.album?.cover ||
-                '',
-              spotifyUrl: track.link,
-          isrc: track.isrc,
-            }));
-          
-          allSongs.push(...yearTracks);
-          console.log(`Found ${yearTracks.length} songs from year ${year}`);
-        }
-      } catch (e) {
-        console.error(`Error fetching playlist for year ${year}:`, (e as any).message);
-      }
-    }
-    
-    console.log(`Total songs found for decade ${decade}: ${allSongs.length}`);
-    return allSongs;
-  } catch (error) {
-    console.error('Error in searchByDecade:', error);
-    return [];
+  const songs: Song[] = [];
+  for (let first = startYear; first <= endYear; first += 3) {
+    const years = Array.from({length: Math.min(3, endYear - first + 1)}, (_, i) => first + i);
+    const lists = await Promise.all(years.map(year => playlistSongs(year, limit)));
+    songs.push(...lists.flat());
   }
+  return songs;
 }
 
 export async function getTopTracks(limit: number = 20): Promise<Song[]> {
@@ -1387,7 +1095,7 @@ export async function getTopTracks(limit: number = 20): Promise<Song[]> {
     console.log('Getting top tracks from Deezer');
     
     // Obtener el chart global de Deezer
-    const response = await axios.get(`${DEEZER_API}/chart/0/tracks`, {
+    const response = await metadata(`${DEEZER_API}/chart/0/tracks`, {
       params: { limit }
     });
 
@@ -1445,7 +1153,7 @@ export async function getTopArtists(limit: number = 20): Promise<Array<{name: st
     const artists = await Promise.all(
       artistNames.slice(0, limit).map(async (name) => {
         try {
-          const response = await axios.get(`${DEEZER_API}/search/artist`, {
+          const response = await metadata(`${DEEZER_API}/search/artist`, {
             params: { q: name, limit: 1 }
           });
           
@@ -1500,7 +1208,7 @@ export async function searchArtists(query: string, limit: number = 10): Promise<
   if (!query || query.length < 2) return [];
   
   try {
-    const response = await axios.get(`${DEEZER_API}/search/artist`, {
+    const response = await metadata(`${DEEZER_API}/search/artist`, {
       params: { q: query, limit }
     });
 

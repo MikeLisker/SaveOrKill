@@ -1,3 +1,4 @@
+import { useCatalogSearch } from '../useCatalogSearch';
 import { useState, useEffect } from 'react';
 import { socket } from '../socket';
 
@@ -8,24 +9,13 @@ interface GenreSelectProps {
 export default function GenreSelect({ onSelect }: GenreSelectProps) {
   const [topGenres, setTopGenres] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<string[]>([]);
+  const [searchResults] = useCatalogSearch<string>('genres', searchQuery, true, undefined, 0);
 
   useEffect(() => {
     socket.emit('get-top-genres', (genres: string[]) => {
       setTopGenres(genres);
     });
   }, []);
-
-  // Búsqueda en tiempo real
-  useEffect(() => {
-    if (searchQuery) {
-      socket.emit('search-genres', { query: searchQuery }, (results: string[]) => {
-        setSearchResults(results);
-      });
-    } else {
-      setSearchResults([]);
-    }
-  }, [searchQuery]);
 
   const displayGenres = searchQuery ? searchResults : topGenres;
 

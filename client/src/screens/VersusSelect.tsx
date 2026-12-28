@@ -1,11 +1,6 @@
-import { useState, useEffect } from 'react';
-import { socket } from '../socket';
 import { Swords } from 'lucide-react';
-
-interface Artist {
-  name: string;
-  image: string;
-}
+import { useState } from 'react';
+import { useCatalogSearch, type Artist } from '../useCatalogSearch';
 
 // Helper to get responsive font sizes for mobile
 const getResponsiveFontSize = (mobileSize: string, desktopSize: string): string => {
@@ -33,17 +28,9 @@ export default function VersusSelect({ onSelect }: VersusSelectProps) {
   // Para búsqueda de artistas en modo artist vs artist
   const [query1, setQuery1] = useState('');
   const [query2, setQuery2] = useState('');
-  const [results1, setResults1] = useState<Artist[]>([]);
-  const [results2, setResults2] = useState<Artist[]>([]);
-  const [searching1, setSearching1] = useState(false);
-  const [searching2, setSearching2] = useState(false);
   const [showDropdown1, setShowDropdown1] = useState(false);
   const [showDropdown2, setShowDropdown2] = useState(false);
   // Para búsqueda de géneros en modo genre vs genre
-  const [genreResults1, setGenreResults1] = useState<string[]>([]);
-  const [genreResults2, setGenreResults2] = useState<string[]>([]);
-  const [searchingGenre1, setSearchingGenre1] = useState(false);
-  const [searchingGenre2, setSearchingGenre2] = useState(false);
   const [showGenreDropdown1, setShowGenreDropdown1] = useState(false);
   const [showGenreDropdown2, setShowGenreDropdown2] = useState(false);
   // Para selección de años en modo year vs year
@@ -77,112 +64,33 @@ export default function VersusSelect({ onSelect }: VersusSelectProps) {
     return labels[type][index];
   };
 
-  // Búsqueda de artistas para option1
-  useEffect(() => {
-    if (type !== 'artist') return;
-    
-    if (query1.length >= 2 && showDropdown1) {
-      setSearching1(true);
-      const timeout = setTimeout(() => {
-        socket.emit('search-artists', { query: query1 }, (results: Artist[]) => {
-          setResults1(results.slice(0, 5)); // Máximo 5 resultados
-          setSearching1(false);
-        });
-      }, 500); // Debounce
-
-      return () => clearTimeout(timeout);
-    } else {
-      setResults1([]);
-      setSearching1(false);
-    }
-  }, [query1, type, showDropdown1]);
-
-  // Búsqueda de artistas para option2
-  useEffect(() => {
-    if (type !== 'artist') return;
-    
-    if (query2.length >= 2 && showDropdown2) {
-      setSearching2(true);
-      const timeout = setTimeout(() => {
-        socket.emit('search-artists', { query: query2 }, (results: Artist[]) => {
-          setResults2(results.slice(0, 5)); // Máximo 5 resultados
-          setSearching2(false);
-        });
-      }, 500); // Debounce
-
-      return () => clearTimeout(timeout);
-    } else {
-      setResults2([]);
-      setSearching2(false);
-    }
-  }, [query2, type, showDropdown2]);
+  const [results1, searching1] = useCatalogSearch<Artist>('artists', query1, type === 'artist' && showDropdown1, 5);
+  const [results2, searching2] = useCatalogSearch<Artist>('artists', query2, type === 'artist' && showDropdown2, 5);
+  const [genreResults1, searchingGenre1] = useCatalogSearch<string>('genres', query1, type === 'genre' && showGenreDropdown1, 5);
+  const [genreResults2, searchingGenre2] = useCatalogSearch<string>('genres', query2, type === 'genre' && showGenreDropdown2, 5);
 
   const handleSelectArtist1 = (artist: Artist) => {
     setOption1(artist.name);
     setQuery1(artist.name);
     setShowDropdown1(false);
-    setResults1([]);
   };
 
   const handleSelectArtist2 = (artist: Artist) => {
     setOption2(artist.name);
     setQuery2(artist.name);
     setShowDropdown2(false);
-    setResults2([]);
   };
-
-  // Búsqueda de géneros para option1
-  useEffect(() => {
-    if (type !== 'genre') return;
-    
-    if (query1.length >= 1 && showGenreDropdown1) {
-      setSearchingGenre1(true);
-      const timeout = setTimeout(() => {
-        socket.emit('search-genres', { query: query1 }, (results: string[]) => {
-          setGenreResults1(results.slice(0, 5)); // Máximo 5 resultados
-          setSearchingGenre1(false);
-        });
-      }, 500); // Debounce
-
-      return () => clearTimeout(timeout);
-    } else {
-      setGenreResults1([]);
-      setSearchingGenre1(false);
-    }
-  }, [query1, type, showGenreDropdown1]);
-
-  // Búsqueda de géneros para option2
-  useEffect(() => {
-    if (type !== 'genre') return;
-    
-    if (query2.length >= 1 && showGenreDropdown2) {
-      setSearchingGenre2(true);
-      const timeout = setTimeout(() => {
-        socket.emit('search-genres', { query: query2 }, (results: string[]) => {
-          setGenreResults2(results.slice(0, 5)); // Máximo 5 resultados
-          setSearchingGenre2(false);
-        });
-      }, 500); // Debounce
-
-      return () => clearTimeout(timeout);
-    } else {
-      setGenreResults2([]);
-      setSearchingGenre2(false);
-    }
-  }, [query2, type, showGenreDropdown2]);
 
   const handleSelectGenre1 = (genre: string) => {
     setOption1(genre);
     setQuery1(genre);
     setShowGenreDropdown1(false);
-    setGenreResults1([]);
   };
 
   const handleSelectGenre2 = (genre: string) => {
     setOption2(genre);
     setQuery2(genre);
     setShowGenreDropdown2(false);
-    setGenreResults2([]);
   };
 
   const handleSelectYear1 = (year: number) => {
@@ -231,8 +139,6 @@ export default function VersusSelect({ onSelect }: VersusSelectProps) {
     setOption2('');
     setQuery1('');
     setQuery2('');
-    setResults1([]);
-    setResults2([]);
   };
 
   return (
@@ -264,7 +170,7 @@ export default function VersusSelect({ onSelect }: VersusSelectProps) {
         </div>
 
         <div className="card">
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', gap: '1.5rem', alignItems: 'flex-start', marginBottom: '2rem' }}>
+          <div className="versus-options" style={{ alignItems: 'flex-start', marginBottom: '2rem' }}>
             {/* Opción 1 */}
             <div style={{ position: 'relative' }}>
               <label style={{ display: 'block', fontSize: '0.9rem', marginBottom: '0.5rem', opacity: 0.7 }}>Opción 1</label>

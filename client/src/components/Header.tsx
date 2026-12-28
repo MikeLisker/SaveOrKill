@@ -5,6 +5,7 @@ import { ChevronLeft, Volume1, Volume2, VolumeX } from 'lucide-react';
 interface HeaderProps {
   onBack?: () => void;
   showBackButton?: boolean;
+  children?: React.ReactNode;
   showVolume?: boolean;
 }
 
@@ -12,7 +13,7 @@ const VOLUME_KEY = 'musicVolume';
 const MUTE_KEY = 'musicMuted';
 const LONG_PRESS_MS = 350;
 
-export default function Header({ onBack, showBackButton = true, showVolume = true }: HeaderProps) {
+export default function Header({ children, onBack, showBackButton = true, showVolume = true }: HeaderProps) {
   const [volume, setVolume] = useState(() => {
     const saved = localStorage.getItem(VOLUME_KEY);
     const parsed = saved ? parseInt(saved, 10) : NaN;
@@ -21,6 +22,7 @@ export default function Header({ onBack, showBackButton = true, showVolume = tru
   const [isMuted, setIsMuted] = useState(() => localStorage.getItem(MUTE_KEY) === 'true');
   const [showBar, setShowBar] = useState(false);
 
+  const lastAudible = useRef(volume || 10);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const hideTimer = useRef<number | null>(null);
@@ -111,11 +113,15 @@ export default function Header({ onBack, showBackButton = true, showVolume = tru
       openBar();
       return;
     }
-    setIsMuted((m) => !m);
+    if (volume === 0) {
+      setVolume(lastAudible.current);
+      setIsMuted(false);
+    } else setIsMuted(m => !m);
   };
 
   const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = parseInt(e.target.value, 10);
+    if (value > 0) lastAudible.current = value;
     setVolume(value);
     if (value > 0 && isMuted) setIsMuted(false); // mover la barra reactiva el sonido
   };
@@ -133,6 +139,8 @@ export default function Header({ onBack, showBackButton = true, showVolume = tru
         <div aria-hidden="true" style={{ width: 'var(--tap)' }} />
       )}
 
+      {children}
+
       {/* Sonido: clic en el icono silencia. La barra de volumen aparece al
           pasar el ratón (escritorio) o al mantener pulsado (móvil). */}
       {showVolume && (
@@ -149,15 +157,17 @@ export default function Header({ onBack, showBackButton = true, showVolume = tru
             onPointerUp={endPress}
             onPointerCancel={endPress}
             className={`btn sound-btn ${silenced ? 'is-muted' : ''}`}
-            aria-label={isMuted ? 'Activar sonido' : 'Silenciar'}
-            aria-pressed={isMuted}
-            title={isMuted ? 'Activar sonido' : `Silenciar · volumen ${volume}%`}
+            aria-expanded={showBar}
+            aria-label={!showBar ? 'Volumen' : silenced ? 'Activar sonido' : 'Silenciar'}
+            aria-pressed={silenced}
+            title={silenced ? 'Activar sonido' : `Silenciar · volumen ${volume}%`}
           >
             <Icon size={22} />
           </button>
 
           {showBar && (
             <div className="sound__bar" ref={barRef}>
+              <div className="sound__label"><span>{silenced ? 'Silenciado' : 'Volumen'}</span><strong>{isMuted ? 0 : volume}%</strong></div>
               <input
                 type="range"
                 min="0"
@@ -168,13 +178,20 @@ export default function Header({ onBack, showBackButton = true, showVolume = tru
                 className={`sound__range ${silenced ? 'is-muted' : ''}`}
                 style={{ ['--pct' as string]: `${isMuted ? 0 : volume}%` }}
                 aria-label="Volumen"
-                aria-valuetext={isMuted ? 'Silenciado' : `${volume} por ciento`}
+                aria-valuetext={silenced ? 'Silenciado' : `${volume} por ciento`}
               />
-              <span className="sound__pct" aria-hidden="true">{isMuted ? 0 : volume}%</span>
             </div>
           )}
         </div>
       )}
     </header>
+  );
+}
+
+export function RoundHeading({ mode }: { mode: 'save' | 'eliminate' }) {
+  return (
+    <h1 className="round-heading" data-mode={mode}>
+      <span>{mode === 'save' ? 'Salva una canción' : 'Elimina una canción'}</span>
+    </h1>
   );
 }

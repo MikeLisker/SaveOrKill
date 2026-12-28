@@ -13,11 +13,23 @@ export default function Lobby({ room, isHost, onStartGame }: LobbyProps) {
   const [copied, setCopied] = React.useState(false);
   const [transferringHost, setTransferringHost] = React.useState(false);
 
-  const copyRoomLink = () => {
-    const link = `${window.location.origin}?room=${room.id}`;
-    navigator.clipboard.writeText(link);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const [showLink, setShowLink] = React.useState(false);
+  const link = window.location.origin + '?room=' + room.id;
+  React.useEffect(() => {
+    if (!copied) return;
+    const timeout = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(timeout);
+  }, [copied]);
+
+  const copyRoomLink = async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      setShowLink(false);
+    } catch {
+      // En HTTP dentro de la red local el navegador puede deshabilitar el portapapeles.
+      setShowLink(true);
+    }
   };
 
   const handleTransferHost = (newHostId: string) => {
@@ -124,6 +136,8 @@ export default function Lobby({ room, isHost, onStartGame }: LobbyProps) {
         >
           <Copy size={16} /> {copied ? '¡Copiado!' : 'Copiar Enlace'}
         </button>
+        {showLink && <input aria-label="Enlace de la sala" readOnly autoFocus value={link}
+          onFocus={e => e.currentTarget.select()} onClick={e => e.currentTarget.select()} />}
       </div>
 
       <div style={{ marginTop: 'var(--space-sm)' }}>

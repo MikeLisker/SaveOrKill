@@ -1,6 +1,8 @@
 // Carga server/.env antes que nada: sin esto, SPOTIFY_CLIENT_ID/SECRET
 // nunca llegaban a process.env aunque el archivo existiera.
 import 'dotenv/config';
+import { randomUUID } from 'node:crypto';
+import { gameStats, recordTime, restoreVoter, countRound, finishHighlight, highlights, resetHighlight } from './highlight.js';
 import express from 'express';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
@@ -9,23 +11,20 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { fileURLToPath } from 'url';
 import * as gameManager from './gameManager.js';
-import type { GameConfig, Room } from './types.js';
+import type { GameConfig, Room, Round } from './types.js';
 import * as deezer from './deezer.js';
 import * as spotify from './spotify.js';
 
 // Función para serializar Room (remover Maps y Sets que no se pueden enviar por socket.io)
-function serializeRoom(room: Room): any {
+function serializeRoom(room: Room) {
   return {
     id: room.id,
     players: room.players,
     gameConfig: room.gameConfig,
     currentRound: room.currentRound,
-    allSongs: room.allSongs,
-    usedSongIds: Array.from(room.usedSongIds || []),
     totalRounds: room.totalRounds,
     isGameStarted: room.isGameStarted,
     createdAt: room.createdAt,
-    disconnectedPlayers: room.disconnectedPlayers ? Array.from(room.disconnectedPlayers.entries()) : [],
     waitingPlayers: room.waitingPlayers ? Array.from(room.waitingPlayers) : [],
   };
 }
@@ -113,7 +112,7 @@ app.use(cors(corsOptions));
 app.use(express.json());
 app.use(express.static(clientBuildPath));
 
-app.get('/health', (req, res) => {
+app.get('/health', (_req, res) => {
   res.json({ status: 'ok' });
 });
 
@@ -143,7 +142,7 @@ app.get('/api/spotify-link', async (req, res) => {
 });
 
 // SPA fallback: serve index.html for non-API routes
-app.get('*', (req, res) => {
+app.get('*', (_req, res) => {
   const indexPath = path.join(clientBuildPath, 'index.html');
   
   // Check if index.html exists
@@ -199,162 +198,215 @@ function preloadSpotifyLinks(songs: Array<{ name: string; artist: string; isrc?:
 function endRound(roomId: string) {
   if (!roundTimers.has(roomId)) return; // ya se cerró esta ronda
   clearRoundTimer(roomId);
+  const room = gameManager.getRoom(roomId);
+  if (room?.currentRound) {
+    finished.add(room.currentRound);
+    countRound(room);
+  }
   console.log(`[round] Fin de ronda en sala ${roomId}`);
   io.to(roomId).emit('round-ended');
 }
 
+const advancing = new WeakSet<Room>();
+// El reloj pertenece a la ronda. Enviamos duraciones y no fechas absolutas
+// para que los celulares con la hora desajustada también queden sincronizados.
+const previewStart = new WeakMap<Round, number>();
+const votingStart = new WeakMap<Round, number>();
+function roundClock(round: Round) {
+  const now = Date.now();
+  const preview = previewStart.get(round);
+  const voting = votingStart.get(round);
+  return {
+    roundNumber: round.roundNumber,
+    previewElapsed: preview === undefined ? null : now - preview,
+    votingElapsed: voting === undefined ? null : now - voting,
+  };
+}
+const finished = new WeakSet<Round>();
+
+
+function sendRound(room: Room, round: Round, event: 'game-started' | 'new-round') {
+  const config = room.gameConfig!;
+  const offset = round.roundNumber - 1;
+  gameManager.clearWaitingPlayers(room.id);
+  preloadSpotifyLinks(round.songs);
+  // Primera ronda manual. Las siguientes arrancan en el mismo mensaje.
+  if (offset > 0) previewStart.set(round, Date.now());
+  io.to(room.id).emit(event, {
+    clock: roundClock(round),
+    round, totalRounds: room.totalRounds, mode: config.mode, selectionType: config.selectionType,
+    currentYear: config.selectionType === 'year' && config.yearRange ? config.yearRange.start + offset : null,
+    currentDecade: config.selectionType === 'decade' && config.decadeRange ? config.decadeRange.start + offset * 10 : null
+  });
+}
+
+// El voto de quien se fue sigue en resultados, pero no sustituye al de quien sigue jugando.
+function checkVotes(room: Room) {
+  const round = room.currentRound;
+  const timer = roundTimers.get(room.id);
+  if (!round || !timer) return;
+  const active = room.players.filter(p => !room.waitingPlayers?.has(p.id));
+  if (active.length && active.every(p => round.votes.some(v => v.playerId === p.id))) {
+    setTimeout(() => {
+      if (roundTimers.get(room.id) === timer) endRound(room.id);
+    }, 600);
+  }
+}
+
+// Una clave privada por pestaña permite recuperar la conexión antes de
+// que el servidor detecte el cierre del socket anterior.
+const seats = new WeakMap<Room, Map<string, string>>();
 io.on('connection', (socket) => {
+  function assignSeat(room: Room, previous?: string) {
+    const keys = seats.get(room) ?? new Map<string,string>();
+    const key = (previous && keys.get(previous)) || keys.get(socket.id) || randomUUID();
+    if (previous) keys.delete(previous);
+    keys.set(socket.id, key);
+    seats.set(room, keys);
+    socket.emit('seat', {roomId: room.id, key});
+  }
+  function hosted(roomId: string) {
+    const room = gameManager.getRoom(roomId);
+    return room?.players.some(p => p.id === socket.id && p.isHost) ? room : undefined;
+  }
   console.log('User connected:', socket.id);
 
   socket.on('create-room', ({ playerName, playerAvatar }) => {
     const room = gameManager.createRoom(playerName, socket.id, playerAvatar);
     socket.join(room.id);
+    assignSeat(room);
     socket.emit('room-created', serializeRoom(room));
     console.log(`Room created: ${room.id} by ${playerName}`);
   });
 
-  socket.on('join-room', ({ roomId, playerName, playerAvatar }) => {
+  type Join = {roomId: string; playerName: string; playerAvatar: number; playerId?: string; key?: string};
+  function join({roomId, playerName, playerAvatar, key}: Join) {
     const room = gameManager.getRoom(roomId);
     if (!room) {
-      socket.emit('error', { message: 'La sala no fue encontrada' });
+      socket.emit('error', {message: 'La sala no fue encontrada'});
       return;
     }
-    
-    // Si la partida está EN JUEGO, permitir que se "reúna" si estaba desconectado
+    if (typeof playerName !== 'string' || !playerName.trim()) return socket.emit('error', {message:'Escribe tu nombre.'});
+    const keys = seats.get(room);
+    const knownId = key && Array.from(keys ?? []).find(([,value]) => value === key)?.[0];
+    const sameName = (name: string) => name.trim().toLowerCase() === playerName.trim().toLowerCase();
+    const active = room.players.find(p => p.id === socket.id || (p.id === knownId && sameName(p.name)));
+    if (active && !room.isGameStarted) {
+      const previous = active.id;
+      if (previous !== socket.id) io.sockets.sockets.get(previous)?.leave(roomId);
+      active.id = socket.id;
+      assignSeat(room, previous);
+      socket.join(roomId);
+      socket.emit('room-joined', serializeRoom(room));
+      socket.to(roomId).emit('player-joined', serializeRoom(room));
+      return;
+    }
     if (room.isGameStarted) {
-      // Primero buscar por nombre exacto
-      let disconnectedPlayerId: string | null = null;
-      
-      for (const [id, data] of room.disconnectedPlayers?.entries() || []) {
-        if (data.name === playerName) {
-          disconnectedPlayerId = id;
-          break;
-        }
+      const absent = room.disconnectedPlayers;
+      const matches = Array.from(absent ?? []).filter(([,p]) => sameName(p.name));
+      const previous = active?.id ?? matches.find(([id]) => id === knownId)?.[0]
+        ?? (matches.length === 1 ? matches[0][0] : undefined);
+      const returning = active ?? (previous && absent?.get(previous));
+      if (!previous || !returning) {
+        socket.emit('error', {message: matches.length > 1
+          ? 'Hay varios jugadores con ese nombre. Vuelve desde tu pestaña original.'
+          : 'La partida está en curso. Para volver, usa el mismo nombre con el que entraste.'});
+        return;
       }
-      
-      // Si no encuentra por nombre exacto pero hay desconectados, tomar el primero disponible
-      // Esto permite que se reconecte con un nombre diferente
-      if (!disconnectedPlayerId && room.disconnectedPlayers && room.disconnectedPlayers.size > 0) {
-        const firstKey = room.disconnectedPlayers.keys().next().value || null;
-        if (firstKey) {
-          disconnectedPlayerId = firstKey;
-          console.log(`[join-room] Reconnecting ${playerName} with different name, using first disconnected player`);
-        }
+      if (active) {
+        if (previous !== socket.id) io.sockets.sockets.get(previous)?.leave(roomId);
+        active.id = socket.id;
+      } else {
+        absent?.delete(previous);
+        room.players.push({id:socket.id, name:returning.name, avatar:returning.avatar,
+          isHost: !room.players.some(p => p.isHost)});
       }
-      
-      if (disconnectedPlayerId) {
-        // Es una reconexión válida (mismo nombre o con nombre diferente)
-        const disconnectedData = room.disconnectedPlayers?.get(disconnectedPlayerId);
-        if (disconnectedData) {
-          room.disconnectedPlayers?.delete(disconnectedPlayerId);
-          room.players.push({
-            id: socket.id,
-            name: playerName, // Usar el nombre nuevo del jugador
-            isHost: disconnectedData.isHost,
-            avatar: playerAvatar
-          });
-          
-          // Si hay una ronda activa, marcar jugador como en espera
-          if (room.currentRound) {
-            gameManager.addWaitingPlayer(roomId, socket.id);
-            console.log(`${playerName} reconnected but has round active - marked as waiting`);
-          }
-          
-          socket.join(roomId);
-          socket.emit('room-rejoined', serializeRoom(room));
-          io.to(roomId).emit('player-reconnected', {
-            room: serializeRoom(room),
-            message: `${playerName} se ha reconectado`
-          });
-          console.log(`${playerName} reconnected to active game in room ${roomId}`);
-          return;
-        }
+      const isHost = room.players.some(p => p.id === socket.id && p.isHost);
+      assignSeat(room, previous);
+      restoreVoter(room, previous, socket.id);
+      socket.join(roomId);
+      const round = room.currentRound;
+      if (round) {
+        for (const vote of round.votes) if (vote.playerId === previous) vote.playerId = socket.id;
       }
-      
-      // No hay desconectados para reconectar
-      socket.emit('error', { message: 'Hay una partida en curso. ¿Deseas reconectarte?', canReconnect: true });
+      const state = serializeRoom(room);
+      socket.emit('room-rejoined', {
+        ...state, clock: round && roundClock(round), gameEnded: highlights.has(room), highlight: highlights.get(room), stats: highlights.has(room) ? gameStats(room) : undefined,
+        results: !!round && finished.has(round), host: isHost
+      });
+      socket.to(roomId).emit('player-reconnected', {room:state, message:playerName + ' se ha reconectado'});
       return;
     }
-    
     // Partida no activa: unirse normalmente
     const joinedRoom = gameManager.joinRoom(roomId, playerName, socket.id, playerAvatar);
     if (joinedRoom) {
+      assignSeat(joinedRoom);
       socket.join(roomId);
       socket.emit('room-joined', serializeRoom(joinedRoom));
-      io.to(roomId).emit('player-joined', serializeRoom(joinedRoom));
+      socket.to(roomId).emit('player-joined', serializeRoom(joinedRoom));
       console.log(`${playerName} joined room ${roomId}`);
     } else {
       socket.emit('error', { message: 'La sala no fue encontrada o está llena' });
     }
-  });
+  }
+  socket.on('join-room', join);
+  socket.on('reconnect-room', join);
 
   socket.on('start-game', async ({ roomId, config }: { roomId: string; config: GameConfig }) => {
-    console.log('=== START-GAME EVENT ===');
-    console.log('RoomId:', roomId);
-    console.log('Config received:', JSON.stringify(config, null, 2));
-
-    // Emitir evento de carga inicial
-    let totalYears = 1; // Por defecto 1 para otros modos (genre, artist, etc)
-    if (config.selectionType === 'year' && config.yearRange) {
-      totalYears = config.yearRange.end - config.yearRange.start + 1;
-    }
-    io.to(roomId).emit('game-loading', { loadedYears: 0, totalYears });
-
-    const success = await gameManager.startGame(roomId, config, (loadedYears, totalYears) => {
-      // Emitir progreso de carga año a año
-      io.to(roomId).emit('game-loading', { loadedYears, totalYears });
-    });
-
-    if (success) {
-      console.log('[start-game] StartGame returned success, generating first round...');
-      const round = await gameManager.generateRound(roomId);
+    const room = hosted(roomId);
+    if (!room || room.isGameStarted || advancing.has(room)) return;
+    resetHighlight(room);
+    advancing.add(room);
+    try {
+      io.to(roomId).emit('game-loading', { loadedYears: 0, totalYears: 1 });
+      const success = await gameManager.startGame(roomId, config);
+      const round = success ? await gameManager.generateRound(roomId) : null;
+      if (gameManager.getRoom(roomId) !== room) return;
       if (round) {
-        const room = gameManager.getRoom(roomId);
-        const currentYear = config.selectionType === 'year' && config.yearRange 
-          ? config.yearRange.start 
-          : null;
-        const currentDecade = config.selectionType === 'decade' && config.decadeRange
-          ? config.decadeRange.start
-          : null;
-        preloadSpotifyLinks(round.songs);
-        console.log('[start-game] Emitting game-started with totalRounds:', room?.totalRounds);
-        io.to(roomId).emit('game-started', { 
-          round, 
-          totalRounds: room?.totalRounds,
-          currentYear,
-          currentDecade,
-          selectionType: config.selectionType,
-          mode: config.mode
-        });
-        console.log(`Game started in room ${roomId}, round 1/${room?.totalRounds}`);
+        sendRound(room, round, 'game-started');
       } else {
-        console.error(`Failed to generate first round in room ${roomId}`);
-        io.to(roomId).emit('error', { message: 'Failed to generate first round' });
+        gameManager.resetGame(roomId);
+        const message = config.selectionType === 'artist'
+          ? 'No se pudieron cargar suficientes canciones del artista. Intenta de nuevo o elige menos canciones por ronda.'
+          : 'No se pudieron cargar suficientes canciones. Intenta de nuevo.';
+        io.to(roomId).emit('game-error', { message });
       }
-    } else {
-      console.error('[start-game] StartGame FAILED');
-      const message = config.selectionType === 'artist'
-        ? 'No se pudieron cargar suficientes canciones del artista. Intenta de nuevo o elige menos canciones por ronda.'
-        : 'No se pudo iniciar la partida.';
-      io.to(roomId).emit('game-error', { message });
+    } finally {
+      advancing.delete(room);
     }
   });
 
-
   socket.on('start-timer', ({ roomId }) => {
+    if (!hosted(roomId)) return;
     gameManager.startTimer(roomId);
     io.to(roomId).emit('timer-started');
   });
 
+  socket.on('sync-round', ({roomId}) => {
+    const room = gameManager.getRoom(roomId);
+    const round = room?.currentRound;
+    if (!room || !round || !room.players.some(p => p.id === socket.id)) return;
+    socket.emit('round-snapshot', {
+      ...serializeRoom(room), clock: roundClock(round),
+      gameEnded: highlights.has(room), highlight: highlights.get(room), stats: highlights.has(room) ? gameStats(room) : undefined, results: finished.has(round)
+    });
+  });
+
   socket.on('start-previews', ({ roomId }) => {
+    const round = hosted(roomId)?.currentRound;
+    if (!round || previewStart.has(round) || round.timerStarted) return;
+    previewStart.set(round, Date.now());
     console.log(`[start-previews] Host starting previews in room ${roomId}`);
-    io.to(roomId).emit('previews-started');
+    io.to(roomId).emit('previews-started', roundClock(round));
   });
 
   socket.on('start-voting', ({ roomId }) => {
+    const round = hosted(roomId)?.currentRound;
+    if (!round || roundTimers.has(roomId) || finished.has(round)) return;
     console.log(`[start-voting] Host starting voting in room ${roomId}`);
     gameManager.startTimer(roomId);
-    io.to(roomId).emit('voting-started');
+    votingStart.set(round, Date.now());
+    io.to(roomId).emit('voting-started', roundClock(round));
 
     // El servidor cierra la ronda pase lo que pase con los clientes.
     clearRoundTimer(roomId);
@@ -362,73 +414,54 @@ io.on('connection', (socket) => {
   });
 
   socket.on('toggle-pause', ({ roomId }) => {
+    if (!hosted(roomId)) return;
     gameManager.togglePause(roomId);
     const room = gameManager.getRoom(roomId);
     io.to(roomId).emit('timer-paused', { isPaused: room?.currentRound?.isPaused });
   });
 
   socket.on('submit-vote', ({ roomId, songId }) => {
-    const success = gameManager.submitVote(roomId, socket.id, songId);
-    const room = gameManager.getRoom(roomId);
-    if (room?.currentRound) {
-      io.to(roomId).emit('vote-submitted', {
-        votes: room.currentRound.votes,
-        players: room.players,
-        waitingPlayers: room.waitingPlayers ? Array.from(room.waitingPlayers) : [],
-        isWaitingPlayer: room.waitingPlayers?.has(socket.id) || false,
-      });
-
-      // Si ya votaron todos los jugadores activos, cerramos la ronda antes
-      // de que expire el temporizador. Usamos >= (no ==) porque el número de
-      // jugadores puede bajar si alguien se desconecta tras votar.
-      const activos = room.players.length - (room.waitingPlayers?.size || 0);
-      if (activos > 0 && room.currentRound.votes.length >= activos) {
-        setTimeout(() => endRound(roomId), 600); // deja ver el último voto
-      }
-    } else if (!success) {
-      socket.emit('error', { message: 'No puedes votar - espera a la siguiente ronda' });
-    }
+    if (!roundTimers.has(roomId) || !gameManager.submitVote(roomId, socket.id, songId)) return;
+    const room = gameManager.getRoom(roomId)!;
+    const opened = votingStart.get(room.currentRound!);
+    if (opened !== undefined) recordTime(room, socket.id, Date.now() - opened);
+    io.to(roomId).emit('vote-submitted', { votes: room.currentRound!.votes,
+      players: room.players, waitingPlayers: Array.from(room.waitingPlayers ?? []) });
+    checkVotes(room);
   });
 
   socket.on('next-round', async ({ roomId }) => {
+    const room = hosted(roomId);
+    if (!room?.currentRound || advancing.has(room)) return;
+    if (!room.currentRound.timerStarted && !finished.has(room.currentRound)) return;
+    advancing.add(room);
+    countRound(room);
     clearRoundTimer(roomId);
-    const round = await gameManager.generateRound(roomId);
-    const room = gameManager.getRoom(roomId);
-
-    // Limpiar la lista de jugadores esperando para la nueva ronda
-    gameManager.clearWaitingPlayers(roomId);
-    
-    if (round) {
-      const currentYear = room?.gameConfig?.selectionType === 'year' && room.gameConfig.yearRange
-        ? room.gameConfig.yearRange.start + (round.roundNumber - 1)
-        : null;
-      const currentDecade = room?.gameConfig?.selectionType === 'decade' && room.gameConfig.decadeRange
-        ? room.gameConfig.decadeRange.start + (round.roundNumber - 1) * 10
-        : null;
-      preloadSpotifyLinks(round.songs);
-      io.to(roomId).emit('new-round', {
-        round,
-        totalRounds: room?.totalRounds,
-        currentYear,
-        currentDecade,
-        selectionType: room?.gameConfig?.selectionType,
-        mode: room?.gameConfig?.mode
-      });
-      console.log(`New round in room ${roomId}: ${round.roundNumber}/${room?.totalRounds}`);
-    } else {
-      io.to(roomId).emit('game-finished');
-      console.log(`Game finished in room ${roomId}`);
+    try {
+      const round = await gameManager.generateRound(roomId);
+      if (gameManager.getRoom(roomId) !== room) return;
+      if (round) sendRound(room, round, 'new-round');
+      else {
+        io.to(roomId).emit('game-finished', finishHighlight(room), gameStats(room));
+      }
+    } finally {
+      advancing.delete(room);
     }
   });
 
   socket.on('end-game', ({ roomId }) => {
+    const active = hosted(roomId);
+    if (!active || advancing.has(active)) return;
     console.log(`Host ended game in room ${roomId}`);
     clearRoundTimer(roomId);
-    io.to(roomId).emit('game-finished');
+    io.to(roomId).emit('game-finished', finishHighlight(active), gameStats(active));
   });
 
   socket.on('reset-game', ({ roomId }) => {
+    const active = hosted(roomId);
+    if (!active || advancing.has(active)) return;
     clearRoundTimer(roomId);
+    resetHighlight(active);
     gameManager.resetGame(roomId);
     const room = gameManager.getRoom(roomId);
     if (room) {
@@ -466,8 +499,8 @@ io.on('connection', (socket) => {
         const playerName = player.name;
         const wasHost = player.isHost;
         
-        // Remover jugador
-        gameManager.removePlayer(roomId, socket.id);
+        if (room.isGameStarted) gameManager.markPlayerDisconnected(roomId, socket.id);
+        else gameManager.removePlayer(roomId, socket.id);
         socket.leave(roomId);
         
         // Obtener sala actualizada
@@ -475,6 +508,7 @@ io.on('connection', (socket) => {
         
         if (updatedRoom && updatedRoom.players.length > 0) {
           // Si el que se fue era host, notificar nuevo host
+          checkVotes(updatedRoom);
           if (wasHost) {
             console.log(`Host left room ${roomId}. New host: ${updatedRoom.players[0].name}`);
           }
@@ -485,7 +519,8 @@ io.on('connection', (socket) => {
             message: `${playerName} se ha salido de la partida`
           });
         } else {
-          console.log(`Room ${roomId} deleted (no players left)`);
+          if (!updatedRoom) clearRoundTimer(roomId);
+          console.log(`Room ${roomId} empty`);
         }
       }
     }
@@ -494,6 +529,7 @@ io.on('connection', (socket) => {
   socket.on('transfer-host', ({ roomId, newHostId }) => {
     console.log(`Transferring host in room ${roomId} to player ${newHostId}`);
     
+    if (!hosted(roomId)) return;
     const updatedRoom = gameManager.transferHost(roomId, newHostId);
     if (updatedRoom) {
       const newHostName = updatedRoom.players.find((p: any) => p.id === newHostId)?.name;
@@ -513,6 +549,7 @@ io.on('connection', (socket) => {
       
       if (room.isGameStarted) {
         // Partida activa: notificar que se desconectó pero puede reconectarse
+        checkVotes(room);
         io.to(roomId).emit('player-disconnected', {
           room: serializeRoom(room),
           message: `${playerName} se ha desconectado`,
@@ -531,67 +568,6 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('reconnect-room', ({ roomId, playerId, playerName, playerAvatar }) => {
-    console.log(`Player ${playerName} (old ID: ${playerId}) attempting to reconnect to room ${roomId}`);
-    
-    const room = gameManager.getRoom(roomId);
-    if (!room) {
-      socket.emit('error', { message: 'La sala no existe' });
-      return;
-    }
-    
-    // Buscar al jugador desconectado por ID (si tiene el mismo ID de socket)
-    let wasDisconnected = room.disconnectedPlayers?.has(playerId);
-    let disconnectedPlayerId = playerId;
-    
-    // Si no encuentra por ID, buscar por nombre (para reconexiones después de refresh)
-    if (!wasDisconnected) {
-      for (const [id, data] of room.disconnectedPlayers?.entries() || []) {
-        if (data.name === playerName) {
-          disconnectedPlayerId = id;
-          wasDisconnected = true;
-          break;
-        }
-      }
-    }
-    
-    if (!wasDisconnected) {
-      socket.emit('error', { message: 'No hay reconexión disponible para este jugador' });
-      return;
-    }
-    
-    // Remover del mapa de desconectados y agregar de vuelta con el nuevo socket ID
-    const disconnectedData = room.disconnectedPlayers?.get(disconnectedPlayerId);
-    if (!disconnectedData) {
-      socket.emit('error', { message: 'Error al restaurar el jugador' });
-      return;
-    }
-    
-    room.disconnectedPlayers?.delete(disconnectedPlayerId);
-    room.players.push({
-      id: socket.id,
-      name: playerName,
-      isHost: disconnectedData.isHost,
-      avatar: playerAvatar
-    });
-    
-    const updatedRoom = gameManager.getRoom(roomId);
-    if (!updatedRoom) {
-      socket.emit('error', { message: 'Error al reconectar al jugador' });
-      return;
-    }
-    
-    socket.join(roomId);
-    socket.emit('room-rejoined', serializeRoom(updatedRoom));
-    
-    // Notificar a los otros jugadores
-    io.to(roomId).emit('player-reconnected', {
-      room: serializeRoom(updatedRoom),
-      message: `${playerName} se ha reconectado`
-    });
-    
-    console.log(`${playerName} successfully reconnected to room ${roomId} with new socket ID`);
-  });
 });
 
 const PORT = parseInt(process.env.PORT || '3001', 10);

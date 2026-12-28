@@ -66,16 +66,9 @@ export interface Room {
   createdAt: number;
   waitingPlayers?: Set<string>; // IDs de jugadores esperando la siguiente ronda
   disconnectedPlayers?: Map<string, { name: string; avatar: number; isHost: boolean }>;
-  // Modo año: pool pre-cargado por año { "1985": Song[], "1986": Song[], ... }
-  yearSongPool?: Map<number, Song[]>;
-  yearSongLoadPromises?: Map<number, Promise<Song[]>>;
-  currentYearIndex?: number; // índice del año actual en el modo año
   // Modo versus: pools de canciones de cada artista
   versusSongsOption1?: Song[];
   versusSongsOption2?: Song[];
-  versusUsedIndices1?: Set<number>;
-  versusUsedIndices2?: Set<number>;
   // Tracking de artistas por ronda (para distancia mínima)
   artistRoundHistory?: Map<string, number>; // artista -> última ronda en que apareció
-  roundArtists?: Map<number, Set<string>>; // ronda -> conjunto de artistas en esa ronda
 }

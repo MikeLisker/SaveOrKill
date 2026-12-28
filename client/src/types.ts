@@ -58,8 +58,7 @@ export interface Room {
   players: Player[];
   gameConfig: GameConfig | null;
   currentRound: Round | null;
-  allSongs: Song[];
-  usedSongIds: Set<string>;
+  waitingPlayers?: string[];
   totalRounds: number;
   isGameStarted: boolean;
   createdAt: number;

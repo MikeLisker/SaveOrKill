@@ -846,25 +846,25 @@ input[type='range']:active::-webkit-slider-thumb {
 .sound__bar {
   position: absolute;
   top: calc(100% + 8px);
-  right: 0; /* anclada al icono: nunca se sale por la derecha */
+  right: 0;
   transform-origin: top right;
-
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-
-  width: 208px;
-  max-width: calc(100vw - var(--space-lg));
-  padding: var(--space-sm) var(--space-md);
-
-  border-radius: var(--radius-pill);
-  background: rgba(37, 32, 40, 0.6);
-  border: 1px solid var(--border-soft);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(20px) saturate(150%);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  width: min(244px, 84vw);
+  padding: 14px 18px 2px;
+  border: 1px solid #ffc6ee38;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #39203aef, #19141ef5);
+  box-shadow: 0 12px 32px #0007;
+  backdrop-filter: blur(20px);
   z-index: var(--z-popover);
 }
+.sound__label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 600;
+}
+.sound__label strong { color: #ff93e1; font-variant-numeric: tabular-nums; }
+.sound-btn[aria-expanded="true"] { color: #ff93e1; background: #f542cb24; }
 
 /* Puente invisible hasta el icono: evita que se cierre al mover el ratón */
 .sound__bar::before {
@@ -876,67 +876,31 @@ input[type='range']:active::-webkit-slider-thumb {
   height: 10px;
 }
 
-.sound__range {
-  flex: 1;
+:is(.sound, .setup-rounds) input[type='range'] {
+  --track: linear-gradient(to right, #c652ff, #ff5ccf var(--pct), #ffffff26 var(--pct));
   min-width: 0;
-  min-height: 24px;
+  touch-action: pan-y;
 }
-
-.sound__range::-webkit-slider-runnable-track {
-  height: 12px;
-  border-radius: var(--radius-pill);
-  /* Relleno proporcional; --pct lo escribe el componente */
-  background: linear-gradient(
-    to right,
-    var(--color-principal-dark) 0%,
-    var(--color-principal) var(--pct, 100%),
-    rgba(255, 255, 255, 0.14) var(--pct, 100%),
-    rgba(255, 255, 255, 0.14) 100%
-  );
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+:is(.sound, .setup-rounds) input[type='range']::-webkit-slider-runnable-track {
+  background: var(--track);
 }
-
-.sound__range::-moz-range-track {
-  height: 12px;
-  border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.14);
+:is(.sound, .setup-rounds) input[type='range']::-moz-range-track {
+  background: var(--track);
 }
-
-.sound__range::-webkit-slider-thumb {
-  height: 24px;
-  width: 24px;
-  margin-top: -6px;
-  border-width: 3px;
-  box-shadow: 0 0 12px rgba(245, 66, 203, 0.75);
+:is(.sound, .setup-rounds) input[type='range']::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  background: white;
+  border: none;
+  box-shadow: 0 0 0 4px #ff5ccf33, 0 0 12px #ff5ccf77;
 }
-
-.sound__range::-moz-range-thumb {
-  height: 24px;
-  width: 24px;
-  border-width: 3px;
-}
-
-/* Silenciado: la barra se apaga pero sigue manejable */
-.sound__range.is-muted::-webkit-slider-runnable-track {
-  background: rgba(255, 255, 255, 0.14);
-  box-shadow: none;
-}
-
-.sound__range.is-muted::-webkit-slider-thumb {
-  background: rgba(255, 255, 255, 0.4);
-  box-shadow: none;
-}
-
-.sound__pct {
-  flex: 0 0 auto;
-  min-width: 2.6em;
-  text-align: right;
-  font-family: var(--font-bold);
-  font-size: 0.8rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text);
-  opacity: 0.85;
+:is(.sound, .setup-rounds) input[type='range']::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  background: white;
+  border: none;
+  box-shadow: 0 0 0 4px #ff5ccf33, 0 0 12px #ff5ccf77;
 }
 
 /* Botón de Spotify aún resolviendo el enlace exacto */
@@ -1656,14 +1620,6 @@ input[type='range']:active::-webkit-slider-thumb {
 .spacer { flex: 1; }
 .text-center { text-align: center; }
 .text-small { font-size: 0.9rem; opacity: 0.7; }
-
-.config-grid-2 {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-  gap: var(--space-lg);
-  margin-bottom: var(--space-md);
-  width: 100%;
-}
 
 .icon-hero {
   color: var(--color-principal);
