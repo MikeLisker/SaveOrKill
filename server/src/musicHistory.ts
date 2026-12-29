@@ -1,20 +1,12 @@
+import {webHistory} from './webHistory.js';
 import { discography } from './discography.js';
 import axios from 'axios';
-import { milestones, albums, albumSource } from './milestones.js';
 import type {GameConfig} from './types.js';
 
 export type Fact = {fact:string; source:string};
-type Topic = {type:string; name:string; end?:number};
+export type Topic = {type:string; name:string; end?:number};
 const normalize = (s:string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').trim()
   .replace(/^hip hop$/, 'hip-hop').replace(/^regueton$/, 'reggaeton');
-const catalog = milestones.map(([year,genres,artists,fact,source])=>({
-  year, genre:genres.split(',').map(normalize), artist:artists.split(',').map(normalize),fact,source
-}));
-for(const [year,artist,album] of albums) {
-  catalog.push({year,artist:[normalize(artist)],genre:[],source:albumSource,
-    fact:'En '+year+', «'+album+'»'+(artist?' de '+artist:'')+' ganó el Grammy al álbum del año.'});
-}
-
 export function topics(config: GameConfig): Topic[] {
   const type=config.selectionType;
   if (type==='versus') {
@@ -26,20 +18,9 @@ export function topics(config: GameConfig): Topic[] {
   return range ? [{type,name:String(range.start),end:range.end}] : [];
 }
 
-export function lookup(topic:Topic): Fact[] {
-  const {type,name}=topic;
-  if (typeof name!=='string' || !name.trim()) return [];
-  const key=normalize(name);
-  const from=parseInt(name,10);
-  const to=(topic.end ?? from)+(type==='decade'?9:0);
-  return catalog.filter(row=>type==='artist'||type==='genre' ? row[type].includes(key)
-    : row.year>0 && row.year>=from && row.year<=to).map(({fact,source})=>({fact,source}));
-}
-
-const cache=new Map<string,{until:number;request:Promise<Fact[]>}>();
 async function wiki(params:Record<string,string>) {
   const {data}=await axios.get('https://www.wikidata.org/w/api.php',{
-    params:{...params,format:'json'},timeout:4500,maxContentLength:5000000,
+    params:{...params,format:'json'},timeout:4500,maxContentLength:12000000,
     headers:{'User-Agent':'SaveOrKill/1.0 (music history; local game)'}
   });
   return data;
@@ -87,19 +68,67 @@ async function awards(name:string,id:string,claims:any):Promise<Fact[]> {
   });
 }
 
+
+// Consultar entidades enlazadas por la propia página del género.
+export async function relatedHistory(page:string,html:string,includeOrigin=true):Promise<Fact[]> {
+  const names=new Set<string>();
+  for(const m of html.split('id="Referencias"')[0].matchAll(/<a\b[^>]*href="\/wiki\/[^":#]+"[^>]*title="([^"]+)"/g)){
+    const name=m[1];
+    if(name.length<=65 && !/[:|&]|\b\d{4}\b|^Anexo/.test(name)) names.add(name);
+  }
+  const titles=[...names];
+  for(let i=titles.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1));
+    [titles[i],titles[j]]=[titles[j],titles[i]];
+  }
+  const {entities}=await wiki({action:'wbgetentities',sites:'eswiki',titles:[page,...titles.slice(0,38)].join('|'),
+    props:'claims|labels|sitelinks',sitefilter:'eswiki',languages:'es'});
+  const items=Object.values<any>(entities??{});
+  const genre=items.find(e=>e.sitelinks?.eswiki?.title===page);
+  if(!genre) return [];
+  const result:Fact[]=[];
+
+  for(const e of items){
+    const label=e.labels?.es?.value;
+    if(!label||label.length>55) continue;
+    const has=(prop:string,id:string)=>e.claims?.[prop]?.some((c:any)=>c.rank!=='deprecated'&&c.mainsnak?.datavalue?.value?.id===id);
+    const inception=e===genre;
+    if(!inception && !has('P136',genre.id)) continue;
+    const prop=inception||has('P31','Q215380')?'P571':
+      has('P31','Q5')?'P2031':'P577';
+    const years:number[]=[];
+    for(const claim of e.claims?.[prop]??[]){
+      const val=claim.mainsnak?.datavalue?.value;
+      const year=Number(val?.time?.match(/^\+(\d{4})-/)?.[1]);
+      if(claim.rank==='deprecated'||!year||year>new Date().getFullYear()) continue;
+      if(inception && includeOrigin && val.precision>=8) {
+        result.push({fact:'Wikidata sitúa el origen de este género en la década de '+Math.floor(year/10)*10+'.',
+          source:'https://www.wikidata.org/wiki/'+e.id+'#P571'});
+        break;
+      }
+      if(val.precision>=9) years.push(year);
+    }
+    if(!inception && years.length) {
+      const event=prop==='P2031'?label+' inició su carrera':prop==='P571'?'se formó '+label:'se publicó «'+label+'»';
+      result.push({fact:'En '+Math.min(...years)+' '+event+'.',source:'https://www.wikidata.org/wiki/'+e.id+'#'+prop});
+    }
+  }
+  return result;
+}
+// La única reutilización ocurre mientras dos solicitudes idénticas siguen en curso.
+const pending=new Map<string,Promise<Fact[]>>();
 export function additionalFacts(topic:Topic):Promise<Fact[]> {
-  if (topic.type!=='artist'||typeof topic.name!=='string'||!topic.name.trim()||topic.name.length>100) return Promise.resolve([]);
-  const key=normalize(topic.name);
-  const prior=cache.get(key);
-  if(prior && prior.until>Date.now()) return prior.request;
-  if(cache.size>=200) cache.delete(cache.keys().next().value!);
-  const request=artistFacts(topic.name.trim()).catch(()=>discography(topic.name.trim())).then(facts=>{
-    if(!facts.length && cache.get(key)?.request===request) cache.delete(key);
-    return facts;
-  }).catch(()=>{
-    cache.delete(key);
-    return [];
-  });
-  cache.set(key,{request,until:Date.now()+3600000});
+  if(typeof topic.name!=='string'||!topic.name.trim()||topic.name.length>100) return Promise.resolve([]);
+  const name=topic.name.trim();
+  const key=normalize(name);
+  const id=[topic.type,key,topic.end??''].join(':');
+  const prior=pending.get(id);
+  if(prior) return prior;
+  const jobs=topic.type==='artist'?[artistFacts(name).catch(()=>discography(name))]:[webHistory(topic,key,relatedHistory)];
+
+  const request=Promise.allSettled(jobs).then(results=>results.flatMap(result=>
+    result.status==='fulfilled'?result.value.filter(item=>item.fact.length<=115):[]
+  )).finally(()=>pending.delete(id));
+  pending.set(id,request);
   return request;
 }

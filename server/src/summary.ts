@@ -1,39 +1,40 @@
+import {createHash} from 'node:crypto';
 import type { Voter } from './highlight.js';
 import type { GameConfig, Room, Round } from './types.js';
 import { artistProfile } from './deezer.js';
-import { topics, lookup, additionalFacts, type Fact } from './musicHistory.js';
+import { topics, additionalFacts, type Fact } from './musicHistory.js';
 
 type Result = Partial<Fact> & {images?: string[]};
-type Story = { covers:string[][]; photos:string[]; facts:(Fact | undefined)[]; result?:Result };
+type Story = { covers:string[][]; photos:string[]; facts:{pool:Fact[];pick?:Fact;turn:number}[]; result?:Result };
 const stories = new WeakMap<Room, Story>();
-const last = new WeakMap<Room,string>();
+// Solo se guardan huellas de los hitos mostrados, nunca un catálogo de respuestas.
+const recent=new Map<string,number>();
+const fingerprint=(item:Fact)=>createHash('sha256').update(item.fact.toLowerCase()).digest('hex');
+let turn=0;
+function choose(pool:Fact[]):Fact|undefined {
+  const options=[...new Map(pool.map(item=>[fingerprint(item),item])).values()];
+  if(!options.length) return;
+  const age=(item:Fact)=>recent.get(fingerprint(item))??0;
+  const fresh=options.filter(item=>!age(item));
+  const list=fresh.length?fresh:options.sort((a,b)=>age(a)-age(b)).slice(0,Math.max(1,options.length-5));
+  const highlights=list.filter(item=>!item.source.includes('musicbrainz.org/'));
+  const albums=list.filter(item=>item.fact.includes('salió el álbum'));
+  const picks=highlights.length?highlights:albums.length?albums:list;
+  return picks[Math.floor(Math.random()*picks.length)];
+}
 export function clearStory(room: Room) { stories.delete(room); }
 
-export function prepareStory(room: Room, config: GameConfig) {
+export async function prepareStory(room: Room, config: GameConfig) {
   const data:Story={covers:[[],[]],photos:[],facts:[]};
   stories.set(room,data);
-  // La búsqueda comienza con la partida. Nunca esperar a la red al mostrar resultados.
-  topics(config).forEach((topic,i)=>{
-    const choose=(pool:Fact[])=>{
-      const fresh=pool.filter(entry=>entry.fact!==last.get(room));
-      const list=fresh.length?fresh:pool;
-      return list[Math.floor(Math.random()*list.length)];
-    };
-    const local=lookup(topic);
-    data.facts[i]=choose(local);
-    if(topic.type!=='artist' || typeof topic.name!=='string' || !topic.name.trim()) return;
-    void additionalFacts(topic).then(extra=>{
-      if(data.result || !extra.length) return;
-      // Dar a la discografía un solo espacio entre los hitos, aunque haya muchos sencillos.
-      const releases=extra.filter(f=>f.source.startsWith('https://musicbrainz.org/'));
-      const pool=[...local,...extra.filter(f=>!releases.includes(f))];
-      if(releases.length) pool.push(choose(releases));
-      data.facts[i]=choose(pool);
-    });
-    if(config.selectionType==='versus') void artistProfile(topic.name).then(profile=>{
+  await Promise.all(topics(config).map(async (topic,i)=>{
+    if(typeof topic.name!=='string'||!topic.name.trim()) return;
+    if(topic.type==='artist' && config.selectionType==='versus') void artistProfile(topic.name).then(profile=>{
       if(profile?.image) data.photos[i]=profile.image;
     }).catch(()=>{});
-  });
+    const pool=await additionalFacts(topic);
+    if(!data.result && stories.get(room)===data) data.facts[i]={pool,pick:choose(pool),turn};
+  }));
 }
 
 export function trackDuel(room:Room, round:Round, order?:[string,string]) {
@@ -52,8 +53,17 @@ export function story(room:Room,a:number,b:number):Result {
   const duel=room.gameConfig?.selectionType==='versus';
   if(duel && a===b) return data.result={};
   const side=!duel || (room.gameConfig?.mode==='eliminate'?a<b:a>b) ? 0 : 1;
-  const selected=data.facts[side];
-  if(selected) last.set(room,selected.fact);
+  const prepared=data.facts[side];
+  // Otra sala puede haber mostrado el mismo hito mientras se jugaba.
+  const selected=prepared && prepared.pick && (recent.get(fingerprint(prepared.pick))??0)>prepared.turn
+    ? choose(prepared.pool):prepared?.pick;
+  if(selected){
+    const key=fingerprint(selected);
+    recent.delete(key);
+    recent.set(key,++turn);
+    if(recent.size>500) recent.delete(recent.keys().next().value!);
+  }
+  data.facts=[];
   const images=data.photos[side]?[data.photos[side]]:data.covers[side];
   return data.result={...selected,...(duel?{images}:{})};
 }

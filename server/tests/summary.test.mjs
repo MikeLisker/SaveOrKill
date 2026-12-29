@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {prepareStory} from '../dist/summary.js';
-import {lookup,topics} from '../dist/musicHistory.js';
+
 import {gameStats,recordTime,countRound,resetHighlight,versusOrder} from '../dist/highlight.js';
 
 function session(n,config={selectionType:'genre'}) {
   const players=Array.from({length:n},(_,i)=>({id:String(i),avatar:i+1,name:'P'+i}));
   const room={players,gameConfig:config,allSongs:[]};
-  prepareStory(room,config);
+  room.ready=prepareStory(room,config);
   return room;
 }
 function vote(room,ids){
@@ -27,67 +27,86 @@ test('solo, pareja y cinco premios con mayoría y tiempos distintos',()=>{
   assert.deepEqual(stats.awards.at(-1).people.map(p=>p.name),['P0','P1']);
   assert.equal(stats.awards[3].people[0].avatar,3);
 });
-test('Versus con posiciones mezcladas muestra solo imágenes del ganador',()=>{
+test('Versus con posiciones mezcladas muestra solo imágenes del ganador',async t=>{
+  t.mock.method(axios,'get',async()=>({data:{}}));
   for(const mode of ['save','eliminate']){
     const room=session(3,{mode,selectionType:'versus',versusConfig:{type:'genre',option1:'Pop',option2:'Rock'}});
+    await room.ready;
     vote(room,['a','a','b']);
     const stats=gameStats(room);
     assert.equal(stats.duel.winner,mode==='save'?'Rock':'Pop');
     assert.deepEqual(stats.images,[mode==='save'?'a':'b']);
   }
 });
-test('el dato del artista permanece en la partida y alterna al reiniciar',()=>{
-  const room=session(1,{selectionType:'artist',artist:'Nirvana'});
-  room.allSongs=[];
-  const first=gameStats(room).fact;
-  assert.equal(gameStats(room).fact,first);
-  resetHighlight(room);prepareStory(room,room.gameConfig);
-  assert.notEqual(gameStats(room).fact,first);
-});
+import axios from 'axios';
+// Adelantar el reloj de las solicitudes simuladas sin esperar los límites de red.
+let clock=Date.now();
+test.beforeEach(t=>{t.mock.method(Date,'now',()=>clock+=10000);});
+import {story} from '../dist/summary.js';
+import {parseHistory} from '../dist/webHistory.js';
 
-test('cobertura histórica de los géneros y rangos del selector',async()=>{
-  const {getTopGenres}=await import('../dist/deezer.js');
-  for(const name of await getTopGenres(100)) assert.ok(lookup({type:'genre',name}).length,name);
-  for(let year=1960;year<=2025;year++) assert.ok(lookup({type:'year',name:String(year)}).length,String(year));
-  for(let year=1960;year<=2020;year+=10) assert.ok(lookup({type:'decade',name:year+'s'}).length);
-  for(const entry of lookup(topics({selectionType:'year',yearRange:{start:1992,end:1992}})[0])){
-    assert.match(entry.fact,/1992/);
-    assert.equal(new URL(entry.source).protocol,'https:');
+const yearTable=(year)=>'<table class="wikitable"><tr><th>No.</th><th>Title</th><th>Artist</th></tr>'+
+  [1,2,3,4,5].map(n=>'<tr><td>'+n+'</td><td>"Song '+n+'"</td><td>Artist '+year+'</td></tr>').join('')+'</table>';
+
+test('consulta cada partida, rota entre salas y congela el dato para todos',async t=>{
+  let calls=0;
+  t.mock.method(axios,'get',async (_, {params})=>{
+    calls++;
+    assert.equal(params.page,'Billboard Year-End Hot 100 singles of 1999');
+    return {data:{parse:{text:{'*':yearTable(1999)}}}};
+  });
+  const seen=new Set();
+  for(let i=0;i<5;i++){
+    const room={gameConfig:{selectionType:'year',yearRange:{start:1999,end:1999}}};
+    await prepareStory(room,room.gameConfig);
+    const result=story(room,0,0);
+    assert.equal(story(room,0,0),result);
+    assert.match(result.fact,/1999/);
+    assert.match(result.source,/wikipedia/);
+    seen.add(result.fact);
   }
+  assert.equal(calls,5);
+  assert.equal(seen.size,5);
 });
 
-test('se prepara un hito por rival, se muestra solo el ganador y ninguno en empate',()=>{
-  for(const [type,option1,option2] of [['genre','rock','reggaeton'],['decade','1990s','2000s'],['year','1990','2012']]){
-    const config={selectionType:'versus',versusConfig:{type,option1,option2}};
-    const candidates=topics(config).map(lookup);
-    assert.equal(candidates.length,2);
-    for(const mode of ['save','eliminate']){
-      const room=session(3,{...config,mode});
-      vote(room,['a','b','a']);
-      const stats=gameStats(room);
-      assert.ok(candidates[mode==='save'?1:0].some(h=>h.fact===stats.fact && h.source===stats.source));
-      assert.doesNotMatch(stats.fact,/Deezer|votos/);
-    }
-    const tied=session(2,config);
-    vote(tied,['a','b']);
-    assert.equal(gameStats(tied).fact,undefined);
+test('Versus consulta ambos rivales y muestra solo el ganador o ninguno en empate',async t=>{
+  const calls=[];
+  t.mock.method(axios,'get',async (_, {params})=>{
+    const year=Number(params.page.slice(-4));
+    calls.push(year);
+    return {data:{parse:{text:{'*':yearTable(year)}}}};
+  });
+  for(const mode of ['save','eliminate','tie']){
+    const room={gameConfig:{selectionType:'versus',mode,versusConfig:{type:'decade',option1:'1980s',option2:'2000s'}}};
+    await prepareStory(room,room.gameConfig);
+    const result=story(room,3,mode==='tie'?3:1);
+    if(mode==='tie') assert.equal(result.fact,undefined);
+    else assert.match(result.fact,mode==='save'?/198\d/:/200\d/);
   }
+  assert.equal(calls.length,6);
+  calls.forEach((year,i)=>assert.equal(Math.floor(year/10),i%2?200:198));
 });
 
-test('los cuatro artistas de los duelos tienen hitos locales y fuente aun sin red',()=>{
-  for(const name of ['Gracie Abrams','Billie Eilish','Olivia Rodrigo','Sabrina Carpenter']){
-    const entries=lookup({type:'artist',name});
-    assert.ok(entries.length>=2);
-    for(const item of entries) assert.ok(item.source.startsWith('https://'));
-  }
+test('género usa la web y no reutiliza un dato anterior si falla la fuente',async t=>{
+  let fail=false;
+  t.mock.method(axios,'get',async (_, {params})=>{
+    if(fail) throw Error('offline');
+    if(params.action==='query') return {data:{}};
+    assert.equal(params.page,'Vallenato');
+    return {data:{parse:{text:{'*':'<tr><th>Orígenes musicales</th><td><a href="/wiki/A">Magdalena Grande</a><a href="/wiki/B">Caribe</a></td></tr>'}}}};
+  });
+  const room={gameConfig:{selectionType:'genre',genre:'vallenato'}};
+  await prepareStory(room,room.gameConfig);
+  assert.match(story(room,0,0).fact,/Magdalena Grande/);
+  fail=true;
+  await prepareStory(room,room.gameConfig);
+  assert.equal(story(room,0,0).fact,undefined);
 });
 
-test('los puestos anuales distinguen el número uno de otros puestos',()=>{
-  const hit=name=>lookup({type:'artist',name}).find(f=>f.source.includes('spotify.com/2024'));
-  assert.match(hit('Billie Eilish').fact,/2024.*BIRDS OF A FEATHER.*puesto 3/);
-  assert.match(hit('Sabrina Carpenter').fact,/2024.*Espresso.*más escuchada/);
+test('rechaza listas sin título o artista y mensajes demasiado largos',()=>{
+  assert.deepEqual(parseHistory(yearTable(1999).replace('Title','Bad'),'url','',1999),[]);
+  assert.deepEqual(parseHistory(yearTable('a'.repeat(120)),'url','',1999),[]);
 });
-
 test('un artista sin premios conserva sus lanzamientos y descarta los ajenos o futuros',async t=>{
   const {default:axios}=await import('axios');
   const {additionalFacts}=await import('../dist/musicHistory.js');
@@ -107,4 +126,31 @@ test('un artista sin premios conserva sus lanzamientos y descarta los ajenos o f
   assert.equal(a.length,1);
   assert.match(a[0].fact,/4 de marzo de 2019.*Debut.*Test Band/);
   assert.ok(a[0].source.endsWith(id));
+});
+
+test('género admite solo artistas con vínculo explícito y descarta fechas imprecisas',async t=>{
+  const {relatedHistory}=await import('../dist/musicHistory.js');
+  const artist=(id,genre,precision)=>({id,labels:{es:{value:id}},claims:{
+    P136:[{mainsnak:{datavalue:{value:{id:genre}}}}],
+    P31:[{mainsnak:{datavalue:{value:{id:'Q5'}}}}],
+    P2031:[{mainsnak:{datavalue:{value:{time:'+2004-01-01T00:00:00Z',precision}}}}]
+  }});
+  t.mock.method(axios,'get',async()=>({data:{entities:{
+    Q1:{id:'Q1',sitelinks:{eswiki:{title:'Vallenato'}}},
+    Q2:artist('Q2','Q1',9),Q3:artist('Q3','Q4',9),Q5:artist('Q5','Q1',8)
+  }}}));
+  const result=await relatedHistory('Vallenato','');
+  assert.equal(result.length,1);
+  assert.match(result[0].fact,/2004.*Q2/);
+});
+
+test('un resultado tardío no cambia la pantalla final ni se hereda en la próxima partida',async t=>{
+  let deliver;
+  t.mock.method(axios,'get',()=>new Promise(resolve=>{deliver=resolve}));
+  const room={gameConfig:{selectionType:'year',yearRange:{start:1985,end:1985}}};
+  const pending=prepareStory(room,room.gameConfig);
+  assert.equal(story(room,0,0).fact,undefined);
+  deliver({data:{parse:{text:{'*':yearTable(1985)}}}});
+  await pending;
+  assert.equal(story(room,0,0).fact,undefined);
 });

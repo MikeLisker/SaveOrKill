@@ -383,7 +383,7 @@ io.on('connection', (socket) => {
     const room = hosted(roomId);
     if (!room || room.isGameStarted || advancing.has(room)) return;
     resetHighlight(room);
-    prepareStory(room, config);
+    void prepareStory(room, config);
     advancing.add(room);
     try {
       io.to(roomId).emit('game-loading', { loadedYears: 0, totalYears: 1 });
