@@ -1,3 +1,4 @@
+import HostWait from '../components/HostWait';
 import { useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import SpotifyButton from '../components/SpotifyButton';
@@ -144,9 +145,7 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
       )}
 
       {!isHost && (
-        <p style={{ textAlign: 'center', opacity: 0.7, marginTop: '2rem', fontSize: '1.1rem' }}>
-          Esperando a que el host continúe...
-        </p>
+        <HostWait action="continúe" />
       )}
     </>
   );

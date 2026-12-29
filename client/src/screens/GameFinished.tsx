@@ -1,4 +1,5 @@
-import { Check, X, RotateCcw, Loader, Users, Layers } from 'lucide-react';
+import HostWait from '../components/HostWait';
+import { Check, X, RotateCcw, Users, Layers } from 'lucide-react';
 import type { GameMode, Round } from '../types';
 
 export type Highlight = { name: string; artist: string; albumArt: string; votes: number };
@@ -87,7 +88,7 @@ export default function GameFinished({ stats, highlight, isHost, round, mode, pl
             <RotateCcw size={20} /> Jugar de nuevo
           </button>
         ) : (
-          <p role="status"><Loader size={20} /> Esperando a que el host inicie otra partida…</p>
+          <HostWait action="inicie otra partida" />
         )}
       </div>
     </section>

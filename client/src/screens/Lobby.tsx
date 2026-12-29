@@ -33,7 +33,9 @@ export default function Lobby({ room, isHost, onStartGame }: LobbyProps) {
   const copied = copyState === 'copied';
   const [transferringHost, setTransferringHost] = React.useState(false);
 
-  const invitation = 'Save or Kill es un juego de salvar o eliminar canciones. ¡Juguemos!\n' + window.location.origin + '?room=' + room.id;
+  // El enlace cambia con el archivo compilado para evitar HTML antiguo en caché.
+  const build = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.src.match(/index-([\w-]+)\.js/)?.[1];
+  const invitation = 'Save or Kill es un juego de salvar o eliminar canciones. ¡Juguemos!\n' + window.location.origin + '?room=' + room.id + (build ? '&v=' + build : '');
   React.useEffect(() => {
     if (copyState === 'idle') return;
     const timeout = window.setTimeout(() => setCopyState('idle'), 2000);
@@ -193,7 +195,7 @@ export default function Lobby({ room, isHost, onStartGame }: LobbyProps) {
         ) : (
           <div className="card" style={{ background: 'rgba(128, 22, 199, 0.1)', border: '1px solid var(--color-principal)', marginTop: 'clamp(1rem, 2vw, 1.5rem)' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'clamp(0.6rem, 1.5vw, 1rem)' }}>
-              <Loader size={24} className="spin" style={{ animation: 'spin 2s linear infinite' }} />
+              <Loader color="#fff" size={24} className="spin" style={{ animation: 'spin 2s linear infinite' }} />
               <div>
                 <h3 style={{ margin: 0, fontSize: 'clamp(0.8rem, 2.5vw, 1.1rem)', textAlign: 'left' }}>ESPERANDO AL HOST</h3>
                 <p style={{ margin: 0, fontSize: 'clamp(0.6rem, 1.5vw, 0.8rem)', textAlign: 'left', opacity: 0.7 }}>El anfitrión está configurando la partida...</p>

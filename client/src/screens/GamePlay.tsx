@@ -1,7 +1,8 @@
+import HostWait from '../components/HostWait';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { socket } from '../socket';
 import SpotifyButton from '../components/SpotifyButton';
-import { Music, Loader, Play, Pause, Heart, Skull, Check } from 'lucide-react';
+import { Music, Play, Pause, Heart, Skull, Check } from 'lucide-react';
 import { registerAudioElement } from '../background/audioSource';
 import { setVisualMode } from '../background/visualState';
 import { CLIP_MS, playClip, playSequence, primeAudio, type Playback } from '../previewAudio';
@@ -125,6 +126,9 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
         {selectionType === 'year' && (round.yearLabel || period)
           ? (round.yearLabel ? 'Año ' + round.yearLabel : period)
           : <>Ronda {round.roundNumber}/{totalRounds}{period && <small>{period}</small>}</>}
+        {showingPreview && song && (
+          <span className="preview-count">Canción {currentPreviewIndex + 1}/{round.songs.length}</span>
+        )}
       </h2>
       {previewsPlayed && !votingStarted && (
         <h2 className="repeat-title">Repite la canción que te perdiste</h2>
@@ -145,10 +149,7 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
               <Music size={20} /> Comenzar Previews
             </button>
           ) : (
-            <div style={{ fontSize: 'clamp(0.75rem, 2vw, 0.95rem)', opacity: 0.7, textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.8rem' }}>
-              <Loader size={20} color="var(--color-principal)" style={{ animation: 'spin 2s linear infinite', display: 'inline-flex' }} />
-              Esperando a que el host comience las previews...
-            </div>
+            <HostWait action="inicie las previews" />
           )}
         </div>
       )}
@@ -370,9 +371,7 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
                   VOTAR
                 </button>
               ) : (
-                <div style={{ fontSize: 'clamp(0.75rem, 2vw, 0.95rem)', opacity: 0.7 }}>
-                  Esperando a que el host inicie la votación...
-                </div>
+                <HostWait action="inicie la votación" />
               )}
             </div>
           )}

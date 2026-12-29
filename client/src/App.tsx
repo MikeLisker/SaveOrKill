@@ -676,6 +676,7 @@ function App() {
           <RoundHeading mode={gameConfig.mode!} />
         )}
       </Header>
+      {room && <div className="room-corner">Sala <strong>{room.id}</strong></div>}
       <div className="container" data-screen={currentScreen} key={currentScreen}>
         {/* Aviso permanente si no hay servidor: antes esto fallaba en silencio */}
         {!isConnected && (
