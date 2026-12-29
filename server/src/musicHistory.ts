@@ -29,7 +29,7 @@ async function artistFacts(name:string):Promise<Fact[]> {
   const {search=[]}=await wiki({action:'wbsearchentities',language:'es',uselang:'es',search:name,limit:'8'});
   const candidates=search.filter((item:{id:string;label:string;description:string})=>
     /^Q\d+$/.test(item.id) && normalize(item.label||'')===normalize(name)
-    && /cantante|músic[oa]|banda|grupo musical|raper[oa]|compositor|singer|musician|rock band|rapper|disc.jockey/i.test(item.description||''));
+    && /cantante|cantautor|songwriter|vocalista|intérprete musical|músic[oa]|banda|grupo musical|raper[oa]|compositor|singer|musician|rock band|rapper|disc.jockey/i.test(item.description||''));
   if(candidates.length>1) return [];
   if(!candidates.length) return discography(name);
   const id=candidates[0].id;

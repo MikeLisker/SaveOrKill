@@ -154,3 +154,45 @@ test('un resultado tardío no cambia la pantalla final ni se hereda en la próxi
   await pending;
   assert.equal(story(room,0,0).fact,undefined);
 });
+
+const duelArtists = {selectionType:'versus',mode:'save',
+  versusConfig:{type:'artist',option1:'Olivia Rodrigo',option2:'Billie Eilish'}};
+
+test('se reconocen premios de cantautoras aunque no responda la discografía',async t=>{
+  const {additionalFacts}=await import('../dist/musicHistory.js');
+  t.mock.method(axios,'get',async (url,{params})=>{
+    if(params.action==='wbsearchentities') return {data:{search:[
+      {id:'Q1',label:'Olivia Rodrigo',description:'cantautora y actriz estadounidense'}
+    ]}};
+    if(params.props==='claims') return {data:{entities:{Q1:{claims:{P166:[{
+      mainsnak:{datavalue:{value:{id:'Q2'}}},
+      qualifiers:{P585:[{datavalue:{value:{time:'+2022-01-01T00:00:00Z',precision:11}}}]}
+    }]}}}}};
+    if(params.props==='labels') return {data:{entities:{Q2:{labels:{es:{value:'Premio de prueba'}}}}}};
+    throw Error('Discografía no disponible');
+  });
+  const results=await additionalFacts({type:'artist',name:'Olivia Rodrigo'});
+  assert.match(results[0].fact,/2022.*Olivia Rodrigo.*Premio de prueba/);
+  assert.match(results[0].source,/Q1#P166/);
+});
+
+test('Versus 3-2 conserva el álbum del ganador si fallan ambas fuentes externas',async t=>{
+  t.mock.method(axios,'get',async (url,{params})=>{
+    if(url.endsWith('/search/artist')) return {data:{data:[{name:params.q,id:params.q==='Olivia Rodrigo'?11:22}]}};
+    if(url.endsWith('/albums')){
+      const id=url.includes('/11/')?11:22;
+      const album={record_type:'album',id,title:'Disco '+id,release_date:'2021-01-01'};
+      return {data:{data:[album,{...album,release_date:'2099-01-01'},{...album,title:'Deluxe'}]}};
+    }
+    throw Error('503');
+  });
+  for(const mode of ['save','eliminate']){
+    const room={gameConfig:{...duelArtists,mode}};
+    await prepareStory(room,room.gameConfig);
+    const result=story(room,3,2);
+    const id=mode==='save'?11:22;
+    assert.match(result.fact,mode==='save'?/2021.*Olivia Rodrigo.*Disco 11/:/2021.*Billie Eilish.*Disco 22/);
+    assert.equal(result.source,'https://www.deezer.com/album/'+id);
+    assert.equal(result,story(room,3,2));
+  }
+});

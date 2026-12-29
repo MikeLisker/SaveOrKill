@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import type { Voter } from './highlight.js';
 import type { GameConfig, Room, Round } from './types.js';
-import { artistProfile } from './deezer.js';
+import { albumMilestones, artistProfile } from './deezer.js';
 import { topics, additionalFacts, type Fact } from './musicHistory.js';
 
 type Result = Partial<Fact> & {images?: string[]};
@@ -29,11 +29,23 @@ export async function prepareStory(room: Room, config: GameConfig) {
   stories.set(room,data);
   await Promise.all(topics(config).map(async (topic,i)=>{
     if(typeof topic.name!=='string'||!topic.name.trim()) return;
-    if(topic.type==='artist' && config.selectionType==='versus') void artistProfile(topic.name).then(profile=>{
-      if(profile?.image) data.photos[i]=profile.image;
-    }).catch(()=>{});
-    const pool=await additionalFacts(topic);
-    if(!data.result && stories.get(room)===data) data.facts[i]={pool,pick:choose(pool),turn};
+    // Publicar cada fuente al estar lista. Una caída o demora de la otra
+    // no debe dejar sin dato al ganador ni modificar un resumen ya entregado.
+    const active = () => !data.result && stories.get(room) === data;
+    const save = (pool:Fact[]) => {
+      if(active() && pool.length) data.facts[i]={pool,pick:choose(pool),turn};
+    };
+    const primary=additionalFacts(topic).then(save);
+    const backup=async () => {
+      if(topic.type!=='artist') return;
+      const profile=await artistProfile(topic.name);
+      if(!active() || !profile) return;
+      if(config.selectionType==='versus' && profile.image) data.photos[i]=profile.image;
+      if(!profile.id || data.facts[i]) return;
+      const albums=await albumMilestones(profile.id,topic.name);
+      if(!data.facts[i]) save(albums);
+    };
+    await Promise.allSettled([primary,backup()]);
   }));
 }
 
