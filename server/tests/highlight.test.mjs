@@ -74,3 +74,13 @@ for (const type of ['year','artist','genre','decade']) {
     assert.deepEqual(gameStats(room).duel.votes,[2,2]);
   });
 }
+
+test('A returning player keeps their time with the updated avatar and name', () => {
+  const room = {players:[{id:'a',name:'Sol',avatar:3}],currentRound:round('a')};
+  recordTime(room,'a',1200);
+  room.players=[{id:'b',name:'Luna',avatar:6},{id:'c',name:'Mar',avatar:4}];
+  restoreVoter(room,'a','b');
+  const stats=gameStats(room);
+  assert.deepEqual(stats.ranked,[{name:'Luna',avatar:6,ms:1200,rounds:1}]);
+  assert.deepEqual(stats.unranked,[{name:'Mar',avatar:4}]);
+});

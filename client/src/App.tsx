@@ -299,7 +299,12 @@ function App() {
     socket.on('room-created', enterLobby);
     socket.on('room-joined', enterLobby);
     socket.on('player-joined', setRoom);
-    const updatePlayers = ({ room }: { room: Room }) => setRoom(room);
+    const updatePlayers = ({ room }: { room: Room }) => {
+      setRoom(room);
+      if (screenRef.current === 'waiting-for-round' && room.players.some(p => p.id === socket.id && p.isHost)) {
+        socket.emit('sync-round', {roomId:room.id});
+      }
+    };
     socket.on('player-left', updatePlayers);
     socket.on('host-transferred', updatePlayers);
     socket.on('player-disconnected', updatePlayers);
@@ -537,7 +542,7 @@ function App() {
         />;
 
       case 'music-setup-select':
-        return <MusicSetupSelect
+        return <MusicSetupSelect mode={gameConfig.mode!}
           onSelectType={(type, songsPerRound, totalRounds, yearRange, decadeRange) => {
             const config = { 
               ...gameConfig, 
@@ -650,7 +655,7 @@ function App() {
         />;
 
       case 'waiting-for-round':
-        return <WaitingForRound
+        return <WaitingForRound year={currentRound?.yearLabel}
           roundNumber={currentRound?.roundNumber || 1}
           totalRounds={totalRounds}
         />;

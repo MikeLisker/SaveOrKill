@@ -100,6 +100,11 @@ export function playSequence(
   voteDeadline: () => number | null,
   notify: (index: number, state: Playback, progress: number) => void,
 ) {
+  // En escritorio una pestaña oculta sigue reproduciendo. iPadOS puede identificarse como Mac.
+  const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    || (navigator.maxTouchPoints > 0 && window.matchMedia('(pointer: coarse) and (hover: none)').matches);
+  const suspended = () => mobile && document.hidden;
   let index = 0;
   let position = 0;
   let state: Playback = 'loading';
@@ -129,7 +134,7 @@ export function playSequence(
     start();
   };
   const start = (): void => {
-    if (disposed || document.hidden || index >= songs.length) return;
+    if (disposed || suspended() || index >= songs.length) return;
     pause();
     if (position >= limit) return next();
     active = true;
@@ -144,7 +149,7 @@ export function playSequence(
     }, next);
   };
   const tick = () => {
-    if (disposed || !active || document.hidden) return;
+    if (disposed || !active || suspended()) return;
     const now = Date.now();
     if (state === 'blocked') return;
     if (state === 'failed') {
@@ -178,13 +183,15 @@ export function playSequence(
     else report();
   };
   const onVisibility = () => {
-    if (document.hidden) pause();
+    if (suspended()) pause();
+    else if (document.hidden) return;
     else if (!active || audio.paused || state === 'blocked') start();
   };
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('pagehide', pause);
   window.addEventListener('pageshow', onVisibility);
   window.addEventListener('focus', onVisibility);
+  if (!mobile) audio.addEventListener('timeupdate', tick);
   const timer = window.setInterval(tick, 100);
   start();
   return {
@@ -193,6 +200,7 @@ export function playSequence(
       disposed = true;
       pause();
       window.clearInterval(timer);
+      audio.removeEventListener('timeupdate', tick);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', pause);
       window.removeEventListener('pageshow', onVisibility);

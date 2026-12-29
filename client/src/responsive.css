@@ -1,3 +1,5 @@
+:root { --unit-height:1vh; }
+@supports (height:1dvh) { :root { --unit-height:1dvh; } }
 /* Una zona desplazable bajo el header. Cuando cabe, el contenido sigue centrado. */
 .container {
   overflow-y: auto;
@@ -17,8 +19,8 @@
 .container > .screen-container { flex: 1 0 auto; min-height: min-content; }
 .container :is(.btn, .card, .selector-container, .btn-row) { min-width: 0; }
 .container input:not([type=range]) { min-width: 0; font-size: max(16px,1rem) !important; }
-.container .btn--tile { min-height: max(44px, min(11dvh, 90px)); }
-.container .icon-hero img { max-width: 90vw; max-height: 38dvh; object-fit: contain; }
+.container .btn--tile { min-height: max(44px, min(calc(11 * var(--unit-height)), 90px)); }
+.container .icon-hero img { max-width: 90vw; max-height: calc(38 * var(--unit-height)); object-fit: contain; }
 .container[data-screen="versus-select"] .card { overflow: visible; max-width: 100%; }
 .versus-options { display: grid; grid-template-columns: minmax(0,1fr); gap: .5rem; }
 .versus-options > div { min-width:0; }
@@ -29,30 +31,30 @@
 [data-screen="lobby"] .players-grid > div > div { max-width: 100%; }
 .song-corner-spotify { width: var(--tap) !important; height: var(--tap) !important; top: 0; left: 0; }
 .song-corner-spotify svg { width: 25px; height: 25px; }
-.modal { max-height: min(90dvh,calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px)); }
-[data-screen="gameplay"] > h2 { font-size: clamp(1.05rem,min(5vw,3.6dvh),2.8rem); }
+.modal { max-height: min(calc(90 * var(--unit-height)),calc(calc(100 * var(--unit-height)) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px)); }
+[data-screen="gameplay"] > h2 { font-size: clamp(1.05rem,min(5vw,calc(3.6 * var(--unit-height))),2.8rem); }
 .live-clip { display: grid; justify-items:center; align-items:center; gap:var(--space-md); width:100%; text-align:center; }
 .live-cover {
-  width: min(72vw,39dvh,28rem); aspect-ratio:1; object-fit:cover;
+  width: min(72vw,calc(39 * var(--unit-height)),28rem); aspect-ratio:1; object-fit:cover;
   border-radius:var(--radius-lg); box-shadow:0 14px 42px #0006;
 }
 .live-info { min-width:0; width:min(100%,34rem); overflow-wrap:anywhere; }
-.live-info h3 { font: 700 clamp(1.12rem, min(5.4vw,3.6dvh),2rem)/1.22 var(--font-body); text-transform:none; letter-spacing:0; }
-.live-info p { margin:.35rem 0; opacity:.84; font-size:clamp(.92rem,2.3dvh,1.3rem); }
+.live-info h3 { font: 700 clamp(1.12rem, min(5.4vw,calc(3.6 * var(--unit-height))),2rem)/1.22 var(--font-body); text-transform:none; letter-spacing:0; }
+.live-info p { margin:.35rem 0; opacity:.84; font-size:clamp(.92rem,calc(2.3 * var(--unit-height)),1.3rem); }
 .clip-status { display:flex; align-items:center; justify-content:center; gap:.45rem; }
 .clip-status { font-size:.9rem; min-height:var(--tap); margin-top:.4rem; }
 .song-slot { width:100%; min-width:0; display:flex; flex-direction:column; align-items:center; gap:4px; }
 .song-slot .song-card { flex:1; gap:3px; }
 .song-slot .song-art, .song-slot .song-art img { max-height:none; max-width:100%; aspect-ratio:1; }
-.song-slot .song-art { width:min(100%,var(--cover,24dvh),19rem); }
+.song-slot .song-art { width:min(100%,var(--cover,calc(24 * var(--unit-height))),19rem); }
 .song-slot .song-card :is(h3,p) { line-height:1.2; margin:0; letter-spacing:0; }
-.song-slot .song-card h3 { font-size:clamp(.85rem,min(3.8vw,2dvh),1.25rem); }
-.song-slot .song-card p { font-size:clamp(.76rem,min(3.35vw,1.7dvh),1rem); }
+.song-slot .song-card h3 { font-size:clamp(.85rem,min(3.8vw,calc(2 * var(--unit-height))),1.25rem); }
+.song-slot .song-card p { font-size:clamp(.76rem,min(3.35vw,calc(1.7 * var(--unit-height))),1rem); }
 .song-slot .song-preview-btn { width: clamp(44px,13vw,76px); height:clamp(44px,13vw,76px); }
 .songs-wrap .songs-voting-grid { gap:var(--space-sm); }
-.songs-grid-count-2 { --cover:32dvh; max-width:50rem; }
-.songs-grid-count-5,.songs-grid-count-6 { --cover:clamp(84px,calc(30dvh - 126px),16rem); }
-.songs-grid-count-3,.songs-grid-count-4 { --cover:clamp(96px,calc(44dvh - 147px),19rem); }
+.songs-grid-count-2 { --cover:calc(32 * var(--unit-height)); max-width:50rem; }
+.songs-grid-count-5,.songs-grid-count-6 { --cover:clamp(84px,calc(calc(30 * var(--unit-height)) - 126px),16rem); }
+.songs-grid-count-3,.songs-grid-count-4 { --cover:clamp(96px,calc(calc(44 * var(--unit-height)) - 147px),19rem); }
 .vote-clock { position:sticky; top:0; z-index:var(--z-dropdown); }
 .vote-clock > div:last-child { text-shadow:0 1px 5px black; }
 .vote-result-card .vote-card-avatars { min-width:0; }
@@ -62,14 +64,14 @@
   .versus-options > div:nth-child(2) { margin-top:1.5rem !important; }
 }
 @media (min-width:700px) {
-  .songs-grid-count-3 { --cover:32dvh; }
-  .songs-grid-count-5,.songs-grid-count-6 { --cover:clamp(100px,calc(46dvh - 174px),18rem); }
+  .songs-grid-count-3 { --cover:calc(32 * var(--unit-height)); }
+  .songs-grid-count-5,.songs-grid-count-6 { --cover:clamp(100px,calc(calc(46 * var(--unit-height)) - 174px),18rem); }
 }
 @media (min-width:1024px) {
-  .songs-grid-count-4, .songs-grid-count-5 { --cover:31dvh; }
+  .songs-grid-count-4, .songs-grid-count-5 { --cover:calc(31 * var(--unit-height)); }
 }
 @media (orientation:landscape) and (min-width: 1100px) {
-  .songs-grid-count-6 { --cols:6; --cover:30dvh; }
+  .songs-grid-count-6 { --cols:6; --cover:calc(30 * var(--unit-height)); }
   .songs-wrap .songs-voting-grid:not(.songs-grid-count-2) { max-width:92rem; }
 }
 @media (min-width: 1800px) and (min-height:980px), (min-width: 980px) and (min-height:1800px) {
@@ -96,13 +98,13 @@
   .container {gap:3px; padding-block:4px;}
   [data-screen="home"] .screen-container { display:grid; grid-template-columns:2fr 3fr; align-content:center; gap:8px 20px; }
   [data-screen="home"] .icon-hero {grid-row:span 2; margin:0;}
-  [data-screen="home"] .icon-hero img {width:100% !important; max-height:56dvh;}
+  [data-screen="home"] .icon-hero img {width:100% !important; max-height:calc(56 * var(--unit-height));}
   [data-screen="home"] p {margin:0; text-align:center;}
   [data-screen="home"] .card {padding:8px; gap:4px;}
   .btn--hero {min-height:108px; padding:.65rem;}
   [data-screen="game-mode-select"] p {margin-bottom:.65rem !important;}
   .live-clip {grid-template-columns: auto minmax(0,1fr); max-width: min(94vw,44rem); gap:1rem;}
-  .live-cover {width:min(32vw,50dvh);}
+  .live-cover {width:min(32vw,calc(50 * var(--unit-height)));}
   [data-screen="gameplay"] > .repeat-title {margin:0 !important;}
   [data-screen="gameplay"] > h2 { font-size:1rem; }
   .songs-grid-count-3 { --cols:3; }
@@ -137,21 +139,21 @@
   .songs-wrap { padding:0 !important; margin-block-end:4px !important; }
   .songs-wrap .songs-voting-grid {padding-inline:0;}
   .songs-grid-count-3 .song-slot:last-child { grid-column: 1/-1; width:49%; }
-  .songs-wrap .songs-grid-count-3, .songs-wrap .songs-grid-count-4 {--cover:min(42vw,calc(40dvh - 135px));}
-  .songs-wrap .songs-grid-count-5, .songs-wrap .songs-grid-count-6 {--cover:clamp(88px,calc(30dvh - 131px),170px);}
+  .songs-wrap .songs-grid-count-3, .songs-wrap .songs-grid-count-4 {--cover:min(42vw,calc(calc(40 * var(--unit-height)) - 135px));}
+  .songs-wrap .songs-grid-count-5, .songs-wrap .songs-grid-count-6 {--cover:clamp(88px,calc(calc(30 * var(--unit-height)) - 131px),170px);}
   .songs-grid-count-6 .song-preview-btn,.songs-grid-count-5 .song-preview-btn {transform:translate(8px,8px);}
   [data-screen="game-finished"] .btn {white-space:normal;}
 }
 @media (orientation:portrait) and (max-width:699px) and (max-height:740px) {
   .container .voting-hint {margin:0;font-size:.78rem;}
-  .container .live-cover {width:32dvh;}
+  .container .live-cover {width:calc(32 * var(--unit-height));}
   .container .songs-voting-grid .song-art {width:min(100%,max(82px,var(--cover)));}
   .container .songs-voting-grid .song-card h3 {font-size:.78rem;}
   .container .songs-voting-grid .song-card p {font-size:.72rem;}
   .container .btn--hero {min-height:106px;}
 }
 @media (orientation:landscape) and (max-height:540px) {
-  .songs-wrap .songs-voting-grid {--cover:clamp(72px,calc(86dvh - 201px),170px);}
+  .songs-wrap .songs-voting-grid {--cover:clamp(72px,calc(calc(86 * var(--unit-height)) - 201px),170px);}
   .container .songs-wrap .vote-badge {width:26px;height:26px;font-size:.8rem;}
   .container .songs-wrap .song-mode-badge {width:24px;height:24px;}
   .song-card .song-corner-spotify {width:38px !important;height:38px !important;}
@@ -160,13 +162,13 @@
 @media (orientation:landscape) and (max-height:760px) {
   [data-screen="lobby"] .players-grid {grid-template-columns:repeat(auto-fit,minmax(10%,1fr)) !important;}
   [data-screen="lobby"] .players-grid > div {padding:4px !important;}
-  [data-screen="lobby"] .players-grid > div > div {max-height: min(9vw,12dvh);}
+  [data-screen="lobby"] .players-grid > div > div {max-height: min(9vw,calc(12 * var(--unit-height)));}
 }
 .container > :not(.screen-container) {overflow-wrap:anywhere;}
 .container .btn {white-space:normal;}
 .container .song-preview-btn {padding:0;}
 .container .song-card h3 {font-family:var(--font-bold); font-weight:700; text-transform:none; line-height:1.15;}
-.container .song-card p {font-size:clamp(.72rem,1.7dvh,.98rem);}
+.container .song-card p {font-size:clamp(.72rem,calc(1.7 * var(--unit-height)),.98rem);}
 
 /* Aprovechar el ancho sin dejar controles debajo de las barras del teléfono. */
 @media (orientation:landscape) and (max-height:540px) {
@@ -178,7 +180,7 @@
   [data-screen="lobby"] .screen-container > div:first-child {grid-column:1/-1;margin-bottom:0 !important;}
   [data-screen="lobby"] .screen-container > .card {gap:3px; margin:0 !important;padding:0 !important;}
   [data-screen="lobby"] .screen-container > .card > :is(h1,p) {margin:0 !important;}
-  [data-screen="lobby"] .players-grid > div > div:nth-last-child(2) {width:min(8vw,12dvh) !important; margin-bottom:2px !important;}
+  [data-screen="lobby"] .players-grid > div > div:nth-last-child(2) {width:min(8vw,calc(12 * var(--unit-height))) !important; margin-bottom:2px !important;}
   [data-screen="lobby"] .screen-container > div:last-child {margin-top:0 !important;}
   [data-screen="lobby"] .btn {padding:6px 10px; min-height:44px; font-size:.83rem;}
   [data-screen="loading"] .card {padding:12px !important;gap:6px;}
@@ -201,11 +203,11 @@
   [data-screen="versus-select"] > div > div:first-child > div {gap:6px !important;}
 }
 @media (min-width:980px) and (orientation:landscape) {
-  .songs-wrap .songs-grid-count-6 {--cols:6; --cover:29dvh;}
+  .songs-wrap .songs-grid-count-6 {--cols:6; --cover:calc(29 * var(--unit-height));}
 }
 @media (max-height:780px) {
   .vote-result-card {gap:6px; padding:7px;}
-  .vote-card-image img {width:clamp(48px,10dvh,75px);}
+  .vote-card-image img {width:clamp(48px,calc(10 * var(--unit-height)),75px);}
   .vote-summary {margin-block:4px;}
 }
 
@@ -214,7 +216,7 @@
   flex: 1; min-width: 0; height: 0; margin: 0;
   display: flex; align-items: center; justify-content: center;
   gap: .65em; line-height: 1.05; white-space: nowrap;
-  font-size: clamp(16px, min(3.5vw, 4dvh), 2.6rem);
+  font-size: clamp(16px, min(3.5vw, calc(4 * var(--unit-height))), 2.6rem);
 }
 .round-heading span {
   color: var(--color-save);
@@ -226,7 +228,7 @@
 }
 .container[data-screen="gameplay"] > .round-number {
   margin: 0 0 .2em;
-  font-size: clamp(1.45rem, min(8.5vw, 5dvh), 3.6rem);
+  font-size: clamp(1.45rem, min(8.5vw, calc(5 * var(--unit-height))), 3.6rem);
   color: #fff6ff;
   text-shadow: 0 0 24px #f542cb55;
 }
@@ -239,16 +241,21 @@
 }
 
 .now-playing {
-  color: #ffe4fa; font-weight: 600;
-  text-shadow: 0 0 8px #ff5bd455;
+  color: var(--color-save); font-weight: 600;
+  text-shadow: 0 0 8px currentColor;
+  text-shadow: 0 0 8px color-mix(in srgb,currentColor 38%,transparent);
   animation: soft-glow 2.6s ease-in-out infinite alternate;
 }
+.now-playing[data-mode=eliminate] { color:var(--color-eliminate); }
 .now-playing span {
   display: inline-block; vertical-align: bottom;
   animation: playing-dots 2s steps(1,end) infinite;
 }
 @keyframes soft-glow {
-  to { text-shadow: 0 0 10px #ff5bd48c, 0 0 18px #ff5bd433; }
+  to {
+    text-shadow: 0 0 11px currentColor;
+    text-shadow: 0 0 11px color-mix(in srgb,currentColor 60%,transparent), 0 0 18px color-mix(in srgb,currentColor 20%,transparent);
+  }
 }
 @keyframes playing-dots {
   0% { clip-path: inset(0); }
@@ -262,8 +269,8 @@
 
 .finale {
   --accent: var(--color-save);
-  --disc: min(42vw, 28dvh, 17rem);
-  gap: clamp(18px, 4dvh, 3rem);
+  --disc: min(42vw, calc(28 * var(--unit-height)), 17rem);
+  gap: clamp(18px, calc(4 * var(--unit-height)), 3rem);
 }
 .finale[data-mode="eliminate"] { --accent: var(--color-eliminate); }
 .finale-art {
@@ -288,36 +295,23 @@
 }
 .finale-vinyl svg { width: 23%; height: auto; filter: drop-shadow(0 0 7px currentColor); }
 .finale-content { width: min(100%, 28rem); text-align: center; }
-.finale-brand {
-  font-size: .8rem; letter-spacing: .24em; font-weight: 800;
-  text-transform: uppercase; color: var(--color-principal);
-}
-.finale h1 { margin: .18em 0 .32em; font-size: clamp(24px, min(8vw, 7dvh), 3.6rem); line-height: 1.1; }
+.finale h1 { margin: .18em 0 .32em; font-size: clamp(24px, min(8vw, calc(7 * var(--unit-height))), 3.6rem); line-height: 1.1; }
 .finale-stats, .finale-stats span, .finale p {
   display: flex; align-items: center; justify-content: center; gap: .5em;
 }
-.finale-stats { margin-bottom: clamp(16px, 3.5dvh, 2rem); color: #f6e1f9; font-size: clamp(13px, 3.5vw, 1rem); }
+.finale-stats { margin-bottom: clamp(16px, calc(3.5 * var(--unit-height)), 2rem); color: #f6e1f9; font-size: clamp(13px, 3.5vw, 1rem); }
 .finale-stats span + span { margin-left: .55em; padding-left: 1.05em; border-left: 1px solid #fff4; }
 .finale-stats svg { width: 1.15em; color: #ff9be2; }
 .finale-content .btn { box-shadow: 0 0 26px #f637be22; }
 .finale p { margin: 0; font-size: .95rem; }
 .finale p svg { flex-shrink: 0; animation: spin 2s linear infinite; }
-@media (orientation: landscape) and (max-height: 560px) {
-  .finale { flex-direction: row; --disc: min(19vw, 40dvh); gap: 4vw; }
-  .finale-content { width: min(45vw, 25rem); }
-  .finale h1 { font-size: min(4vw, 7dvh); }
-  .finale-stats { font-size: 13px; margin-bottom: 10px; }
-  .finale .btn { font-size: 13px; padding: 8px; }
-}
-
-
 /* Espaciado durante la partida */
-:root { --header-offset: clamp(5px, 1.3dvh, 18px); }
+:root { --header-offset: clamp(5px, calc(1.3 * var(--unit-height)), 18px); }
 .header-bar { top: var(--header-offset); }
 body { padding-top: calc(var(--header-h) + var(--header-offset) + env(safe-area-inset-top, 0px)); }
-.song-slot .song-art { margin-bottom: clamp(5px,1.15dvh,16px); }
-.live-info { padding-top: clamp(4px,.75dvh,12px); }
-.live-info .clip-status { margin-top: clamp(12px,2.5dvh,36px); }
+.song-slot .song-art { margin-bottom: clamp(5px,calc(1.15 * var(--unit-height)),16px); }
+.live-info { padding-top: clamp(4px,calc(.75 * var(--unit-height)),12px); }
+.live-info .clip-status { margin-top: clamp(12px,calc(2.5 * var(--unit-height)),36px); }
 .audio-loading { opacity: 0; animation: loading-label .2s .6s forwards; }
 @keyframes loading-label { to { opacity: 1; } }
 @media (orientation:landscape) and (max-height:500px) {
@@ -331,7 +325,7 @@ body { padding-top: calc(var(--header-h) + var(--header-offset) + env(safe-area-
 .finale-art[data-featured=true] .finale-vinyl { transform: translateX(36%); }
 .finale-song {
   display: grid; gap: .22em; margin: 1em 0; overflow-wrap: anywhere;
-  color: var(--color-text); font-size: clamp(14px, 2dvh, 1.1rem);
+  color: var(--color-text); font-size: clamp(14px, calc(2 * var(--unit-height)), 1.1rem);
 }
 .finale-song span { color: var(--color-principal); font-weight: 700; font-size: .9em; }
 .finale-song strong { font-size: 1.35em; }
@@ -342,7 +336,7 @@ body { padding-top: calc(var(--header-h) + var(--header-offset) + env(safe-area-
 
 /* Misma tipografía, botones y panel de cristal que el resto del juego. */
 .setup { width:min(100%, 55rem); gap:var(--space-xs); }
-.setup h1 {font-size:clamp(1.7rem,min(7vw,6.6dvh),4rem); margin:0;}
+.setup h1 {font-size:clamp(1.7rem,min(7vw,calc(6.6 * var(--unit-height))),4rem); margin:0;}
 .setup-panel {width:100%;}
 .setup-options,.setup-settings.card,.setup-count,.setup-rounds {
   display:grid; gap: var(--space-sm); align-items:center;
@@ -353,7 +347,7 @@ body { padding-top: calc(var(--header-h) + var(--header-offset) + env(safe-area-
   max-width:none; margin-top:var(--space-md); grid-template-columns:repeat(2,minmax(0,1fr));
   gap:var(--space-lg); padding:var(--space-lg);
 }
-.setup-label {font-size:clamp(1.2rem,3dvh,1.8rem);}
+.setup-label {font-size:clamp(1.2rem,calc(3 * var(--unit-height)),1.8rem);}
 .setup-next {grid-column:1/-1; width:min(100%,24rem); justify-self:center;}
 .setup-count {grid-template-columns:repeat(5,minmax(0,1fr)); gap:var(--space-xs);}
 .setup-count .btn.btn--tile {min-height:var(--tap); padding:0; font-size:1.15rem;}
@@ -386,7 +380,7 @@ body { padding-top: calc(var(--header-h) + var(--header-offset) + env(safe-area-
 @media (max-width:740px) and (orientation:portrait), (max-width:539px) {
   .setup {width:min(100%,30rem);}
   .setup-options {grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px;}
-  .setup-options .btn.btn--tile {flex-direction:row; min-height:clamp(44px,7dvh,64px);gap:6px;}
+  .setup-options .btn.btn--tile {flex-direction:row; min-height:clamp(44px,calc(7 * var(--unit-height)),64px);gap:6px;}
   .setup-options .btn:last-child {grid-column:1/-1;}
   .setup-settings.card {grid-template-columns:1fr; padding:var(--space-sm); gap:var(--space-sm);}
   .setup h1 {font-size: min(6vw,2rem);}
@@ -397,7 +391,7 @@ body { padding-top: calc(var(--header-h) + var(--header-offset) + env(safe-area-
   .setup-label {font-size:1.05rem;margin-bottom:4px;}
   .setup-next {min-height:44px;padding:6px;}
   .setup h1 {font-size:20px;}
-  .setup-sources p {display:none;}
+  .setup-sources .mode-help {font-size:.8rem;line-height:1.2;margin-bottom:6px;}
   .setup-options .btn.btn--tile {min-height:44px;padding:4px;}
 }
 @media (orientation:landscape) and (max-height:500px) {
@@ -408,45 +402,169 @@ body { padding-top: calc(var(--header-h) + var(--header-offset) + env(safe-area-
   .setup-duel {font-size:.85rem;}
 }
 
-.vote-times, .duel-summary {
-  margin: .85rem auto;
-  color: var(--color-text);
-  font-size: .9rem;
-  overflow-wrap:anywhere;
+
+/* Los grupos pequeños se centran sin repartir el espacio sobrante entre tarjetas. */
+.invite-text { width:100%; resize:vertical; font:inherit; color:inherit; background:var(--surface-1); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:.65rem; }
+[data-screen="lobby"] .screen-container {width:min(100%,56rem);}
+[data-screen="lobby"] .players-grid {
+  display:flex !important; flex-wrap:wrap; justify-content:center;
+  gap:var(--space-sm);
 }
-.vote-times {display:flex; justify-content:center;}
-.vote-times > div {flex:1; min-width:0; padding:0 .45rem;}
-.vote-times > div + div {border-left:1px solid var(--border-soft);}
-.vote-times span,.vote-times strong,.duel-summary strong,.duel-summary span {display:block;}
-.vote-times span,.duel-summary span {font-size:.88em; opacity:.82;}
-.vote-times strong,.duel-summary strong {font-size:1.12em; color:var(--color-principal);margin:.18em 0;}
-.finale:has(.vote-times,.duel-summary) {--disc:min(39vw,22dvh,15rem);gap:clamp(14px,3dvh,32px);}
-@media (orientation:landscape) and (max-height:800px) {
-  .finale:has(.vote-times,.duel-summary) {flex-direction:row;--disc:min(19vw,42dvh);gap:3vw;}
-  .finale:has(.vote-times,.duel-summary) .finale-content {width:min(48vw,28rem);}
+[data-screen="lobby"] .players-grid > div {flex:0 0 calc(25% - var(--space-sm));max-width:12rem;}
+[data-screen="lobby"] .players-grid > div > div:nth-last-child(2) {
+  width:min(5.5rem,14vw,calc(10 * var(--unit-height))) !important;height:min(5.5rem,14vw,calc(10 * var(--unit-height))) !important;
 }
-@media (max-height:700px) {
-  .duel-summary,.vote-times {margin:.4rem auto;font-size:13px;}
-  .finale-stats {margin-bottom:.6rem;}
+[data-screen="lobby"] .card {gap:.5rem; width:min(100%,26rem);}
+[data-screen="lobby"] .card :is(h1,p) {margin-bottom:0 !important;}
+[data-screen="lobby"] .players-grid > div > span {white-space:normal !important;overflow-wrap:anywhere; text-align:center;}
+.vote-summary .vote-results-grid {
+  display:flex; flex-wrap:wrap; justify-content:center; align-items:stretch;
+  gap:var(--space-md); max-width:82rem;
+}
+.vote-results-grid .vote-result-card {flex:1 1 18rem;max-width:26rem;}
+.vote-card-avatars {display:flex;flex-wrap:wrap;justify-content:center;gap:.55rem;margin-top:auto;}
+.round-voter {flex:0 1 4.65rem;text-align:center;overflow-wrap:anywhere;font-size:.8rem;font-weight:600;line-height:1.15;}
+.round-voter img {display:block; width:3rem;height:3rem;border-radius:50%;object-fit:cover;margin:0 auto .3rem;}
+[data-screen="vote-results"] .btn-row {max-width:36rem !important;}
+@media (min-width:1000px) {
+  .vote-summary .vote-results-count-4 {max-width:55rem;}
+  .vote-summary :is(.vote-results-count-5,.vote-results-count-6) .vote-result-card {flex-basis:30%;}
+  .songs-wrap .songs-voting-grid.songs-grid-count-3 {max-width:66rem;}
+}
+@media (max-width:600px) {
+  [data-screen="lobby"] .players-grid > div {flex-basis:calc(25% - 8px);}
+  [data-screen="lobby"] .players-grid:is([data-count="1"],[data-count="2"]) > div {flex-basis:40%;}
+  .vote-summary .vote-results-grid {gap:.6rem;padding:0;}
+  .vote-result-card .vote-card-top {gap:.7rem;}
+  .vote-result-card .vote-card-image img {width:3.8rem;}
+  .vote-card-avatars {gap:.35rem;}
+  .round-voter {flex-basis:21%;font-size:.75rem;}
+  .round-voter img {width:2.35rem;height:2.35rem;}
+  .vote-bar {min-height:26px;}
+}
+@media (orientation:landscape) and (max-height:540px) {
+  [data-screen="lobby"] .players-grid > div {flex-basis:calc(12.5% - 6px);max-width:7rem;}
+  [data-screen="lobby"] .screen-container {display:grid;grid-template-columns:1fr 1fr;align-content:center;gap:8px;}
+  [data-screen="lobby"] .screen-container > div:first-child {grid-column:1/-1;margin-bottom:0 !important;}
+  [data-screen="lobby"] .screen-container > div {margin:0 !important;}
+  [data-screen="lobby"] .screen-container .btn {min-height:44px;padding:6px;font-size:.8rem;}
+  [data-screen="lobby"] .card {gap:3px;padding:4px !important;}
+  .vote-results-grid .vote-result-card {flex-basis:15rem;}
+  .vote-summary .vote-results-grid {gap:6px;}
+  .round-voter {flex-basis:3.1rem;font-size:.72rem;}
+  .round-voter img {width:2rem;height:2rem;}
+  [data-screen="vote-results"] .btn-row {margin-top:0 !important;}
 }
 
-@media (orientation: landscape) and (max-height: 400px) {
-  .finale:has(.vote-times,.duel-summary) {
-    display: grid;
-    grid-template-columns: 40% 56%;
-    grid-template-rows: auto auto;
-    align-content: center;
-    justify-items: center;
-    gap: 3px 3%;
-    --disc: min(18vw,32dvh);
-  }
-  .finale:has(.vote-times,.duel-summary) .finale-content {display:contents;}
-  .finale-content .finale-song {gap:0;}
-  .finale-content .vote-times strong {margin:0;}
-  .finale:has(.vote-times,.duel-summary) .finale-art {grid-row:1/5;}
-  .finale-content .finale-stats {grid-column:1;grid-row:5;margin:0;}
-  .finale-content > :is(h1,.duel-summary,.finale-song,.vote-times,.btn,p) {
-    grid-column:2; width:100%; margin:0; text-align:center;
-  }
-  .finale-content .btn {min-height:44px;}
+/* Resumen de partida */
+.finale { --disc:min(20vw,calc(27 * var(--unit-height)),15rem); gap:clamp(12px,calc(3 * var(--unit-height)),2rem); }
+.finale h1 {margin:0;}
+.finale-grid {
+  display:flex;align-items:center;justify-content:center;
+  width:min(100%,58rem);gap:clamp(1rem,4vw,4rem);
+}
+.record-summary {text-align:center;min-width:0;flex:0 1 26rem;}
+.finale-art {margin:0 auto;}
+.finale-song {margin:1.3rem 0 0;}
+.duel-summary {display:grid;gap:3px; margin-top:1rem;overflow-wrap:anywhere;}
+.duel-summary strong {color:var(--color-principal);}
+.duel-summary span {font-size:.85rem;opacity:.75;}
+.finale-grid .time-board {
+  flex:0 1 26rem; min-width:0; padding:1.25rem 1.45rem;gap:.65rem;
+}
+.time-board h2 {margin:0;font-size:1.6rem;text-align:left;}
+.time-board ol {list-style:none;padding:0;margin:0;}
+.time-board li {
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;
+  gap:.75rem;padding:.65rem 0;border-top:1px solid var(--border-soft);
+}
+.time-board li:last-child {padding-bottom:0;}
+.time-board img {width:2.85rem;height:2.85rem;border-radius:50%;object-fit:cover;}
+.time-board strong,.time-board small {display:block;overflow-wrap:anywhere;text-align:left;}
+.time-board small {opacity:.75;font-size:.8em;margin-top:.2rem;}
+.time-board b {color:var(--color-principal);font-variant-numeric:tabular-nums;}
+.finale-stats {margin-bottom:1rem;}
+@media (orientation:portrait), (max-width:539px) {
+  .finale { --disc:min(37vw,calc(19 * var(--unit-height)),14rem);gap:1rem; }
+  .finale-grid {flex-direction:column;gap:1rem;}
+  .record-summary,.finale-grid .time-board {flex:none; width:min(100%,28rem);}
+  .finale-grid .time-board {padding:.85rem 1rem;gap:.45rem;}
+  .time-board li {padding:.45rem 0;}
+  .time-board img {width:2.4rem;height:2.4rem;}
+  .time-board h2 {font-size:1.3rem;}
+  .finale-song,.duel-summary {margin-top:.7rem;}
+}
+@media (orientation:landscape) and (max-height:540px) {
+  .finale {--disc:min(16vw,calc(25 * var(--unit-height)));gap:7px;}
+  .finale-grid {gap:1rem;}
+  .finale-grid .time-board {padding:.6rem;gap:.35rem;}
+  .finale h1 {font-size:1.4rem;}
+  .time-board h2 {font-size:1.1rem;}
+  .time-board li {padding:5px 0;font-size:13px;gap:.5rem;}
+  .time-board img {width:2rem;height:2rem;}
+  .finale-song,.duel-summary {margin:.45rem 0 0;gap:0;font-size:13px;}
+  .finale-content {display:flex; align-items:center;width:min(100%,38rem);gap:10px;}
+  .finale-content > * {flex:1;font-size:.8rem;margin:0;}
+  .finale-content .btn {padding:6px;min-height:44px;}
+}
+@media (min-width:1800px) and (min-height:900px), (min-height:1800px) and (min-width:900px) {
+  .vote-card-image img {width:6rem;}
+  .vote-bar {min-height:2rem;}
+  .vote-card-song-info > div:first-child {font-size:1.05rem !important;}
+  .vote-card-song-info > div:last-child {font-size:.9rem !important;}
+  .container .song-corner-spotify svg {width:1.6rem;height:1.6rem;}
+  .container .song-preview-btn {width:4.6rem;height:4.6rem;}
+  .container .song-art {border-radius:1rem;}
+  .container .btn svg {width:1.25rem;height:1.25rem;}
+  .container .setup-settings.card {max-width:55rem;}
+}
+@supports not (justify-content:safe center) {
+  .container > :first-child {margin-top:auto;}
+  .container > :last-child {margin-bottom:auto;}
+}
+@supports not (aspect-ratio:1) {
+  .finale-vinyl,.finale-art img {height:var(--disc);}
+  .live-cover,.song-art img {height:auto;}
+}
+
+@media (max-height:800px) and (min-height:541px) {
+  [data-screen="lobby"] .players-grid > div {padding:.45rem !important;}
+  [data-screen="lobby"] .players-grid > div > div:nth-last-child(2) {margin-bottom:.35rem !important;}
+  [data-screen="lobby"] .screen-container > .card {padding:6px !important;margin-bottom:4px !important;}
+  [data-screen="lobby"] .screen-container > div:last-child {margin-top:0 !important;}
+}
+@media (orientation:portrait) and (max-height:780px) {
+  .finale {--disc:min(34vw,calc(17 * var(--unit-height)));gap:10px;}
+  .finale-grid {gap:10px;}
+  .finale-stats {margin-bottom:6px;}
+  .finale .btn {padding:8px;min-height:44px;}
+  .finale-grid .time-board {padding:10px 14px;}
+  .finale h1 {font-size:1.55rem;}
+  .finale-song,.duel-summary {font-size:14px; gap:0; margin-top:.55rem;}
+  .time-board h2 {font-size:1.15rem;}
+  .time-board li {font-size:.9rem;padding:.3rem 0;}
+  .time-board img {width:2.1rem;height:2.1rem;}
+}
+@media (orientation:landscape) and (max-height:370px) {
+  .finale {--disc:min(14vw,calc(19 * var(--unit-height)));gap:4px;}
+  .finale h1 {font-size:1.15rem;}
+  .finale-song,.duel-summary {margin-top:.3rem;}
+}
+@media (max-height:600px) and (orientation:portrait) {
+  .finale {--disc:calc(14 * var(--unit-height));gap:6px;}
+  .finale-grid {gap:6px;}
+  .time-board small {margin:0;}
+}
+
+@media (max-height:680px) and (min-height:541px) {
+  [data-screen="lobby"] .screen-container .btn {padding-block:7px;min-height:44px;}
+  [data-screen="lobby"] .screen-container > div:first-child {margin-bottom:0 !important;}
+  [data-screen="lobby"] .players-grid > div > div:nth-last-child(2) {width:min(13vw,54px) !important;height:min(13vw,54px) !important;}
+}
+
+.setup .mode-help {margin-inline:auto;max-width:54ch;text-wrap:balance;}
+@media (orientation:landscape) and (max-height:370px) {
+  .setup .mode-help {max-width:none;margin-bottom:3px;font-size:.75rem;}
+  .setup h1 {display:none;}
+  .setup .setup-settings.card {margin-top:4px;}
 }

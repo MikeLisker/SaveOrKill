@@ -14,7 +14,7 @@ export default function Lobby({ room, isHost, onStartGame }: LobbyProps) {
   const [transferringHost, setTransferringHost] = React.useState(false);
 
   const [showLink, setShowLink] = React.useState(false);
-  const link = window.location.origin + '?room=' + room.id;
+  const link = 'Save or Kill es un juego de salvar o eliminar canciones. ¡Juguemos!\n' + window.location.origin + '?room=' + room.id;
   React.useEffect(() => {
     if (!copied) return;
     const timeout = window.setTimeout(() => setCopied(false), 2000);
@@ -46,7 +46,7 @@ export default function Lobby({ room, isHost, onStartGame }: LobbyProps) {
           </h2>
         </div>
 
-        <div className="players-grid" style={{
+        <div className="players-grid" data-count={room.players.length} style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(4, 1fr)',
           gap: 'var(--space-sm)',
@@ -136,7 +136,7 @@ export default function Lobby({ room, isHost, onStartGame }: LobbyProps) {
         >
           <Copy size={16} /> {copied ? '¡Copiado!' : 'Copiar Enlace'}
         </button>
-        {showLink && <input aria-label="Enlace de la sala" readOnly autoFocus value={link}
+        {showLink && <textarea rows={3} className="invite-text" aria-label="Enlace de la sala" readOnly autoFocus value={link}
           onFocus={e => e.currentTarget.select()} onClick={e => e.currentTarget.select()} />}
       </div>
 

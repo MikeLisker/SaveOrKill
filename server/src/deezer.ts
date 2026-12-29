@@ -857,6 +857,29 @@ export async function searchByArtist(artistName: string, limit: number = 50): Pr
   }
 }
 
+const GENRE_TOP = 20;
+
+// Aceptamos remasterizaciones de la grabación original. Las etiquetas de
+// versiones se filtran sin descartar títulos como "Live Forever" o "Alive".
+const variant = /(?:[([–—-]\s*)(?:[^()[\]]*?\s)?(?:remix|mix|live|en vivo|acoustic|unplugged|karaoke|instrumental|demo|cover|bootleg|sped up|slowed|nightcore|mashup|dub|rework|track by track)\b/i;
+
+async function genreTop(id: number, artist: string): Promise<Song[]> {
+  const {data} = await metadata(`${DEEZER_API}/artist/${id}/top`, {params:{limit:GENRE_TOP}});
+  const songs: Song[] = [];
+  for (const [index, track] of data.data.slice(0, GENRE_TOP).entries()) {
+    if (!track?.id || !track.title || !track.preview?.trim()) continue;
+    if (!artistMatchesSelection(artist, track.artist?.name ?? '')) continue;
+    if (variant.test(track.title) || /\b(?:remix|karaoke|bootleg)\b/i.test(track.title)) continue;
+    songs.push({
+      id:String(track.id), name:track.title, artist:track.artist.name,
+      previewUrl:track.preview, genrePosition:index + 1,
+      albumArt:track.album?.cover_big || track.album?.cover_medium || track.album?.cover || '',
+      spotifyUrl:track.link || '', isrc:track.isrc, albumName:track.album?.title
+    });
+  }
+  return songs;
+}
+
 export async function searchByGenre(genre: string, limit: number = 2000): Promise<Song[]> {
   try {
     console.log(`🎵 [searchByGenre] Searching: ${genre}`);
@@ -880,7 +903,7 @@ export async function searchByGenre(genre: string, limit: number = 2000): Promis
     const artistsToUse = fisherYatesShuffle([...genreArtists]).slice(0, MAX_ARTISTS_PER_GENRE);
     console.log(`Using ${artistsToUse.length} artists (max: ${MAX_ARTISTS_PER_GENRE})`);
 
-    let allTracks: Song[] = [];
+    const allTracks: Song[] = [];
     const seen = new Set<string>();
     let successfulArtistsCount = 0;
 
@@ -915,28 +938,23 @@ export async function searchByGenre(genre: string, limit: number = 2000): Promis
         }
 
         console.log(`✓ ${artistName} → matched to "${bestArtist.name}" (followers: ${bestArtist.nb_fan || 0})`);
-        successfulArtistsCount++;
-
-        const remainingSlots = limit - allTracks.length;
-        const artistsRemaining = artistsToUse.length - artistsToUse.indexOf(artistName);
-        const tracksPerArtist = Math.ceil(remainingSlots / Math.max(1, artistsRemaining));
-
-        const artistTracks = await getArtistTracksHybrid(bestArtist.id, bestArtist.name, tracksPerArtist);
+        const artistTracks = await genreTop(bestArtist.id, bestArtist.name);
 
         if (!artistTracks.length) {
           console.log(`  No tracks for: ${bestArtist.name}`);
           continue;
         }
 
+        successfulArtistsCount++;
         let addedCount = 0;
         for (const track of artistTracks) {
           if (allTracks.length >= limit) break;
-          const songId = track.id.toString();
-          if (seen.has(songId)) continue;
-
-          const song: Song = track;
+          const songId = track.isrc || track.id;
+          const identity = normalizeSongIdentity(track.name.replace(/\s[-–—]\s.*remaster.*$/i, ''), track.artist);
+          if (seen.has(songId) || seen.has(identity)) continue;
           seen.add(songId);
-          allTracks.push(song);
+          seen.add(identity);
+          allTracks.push(track);
           addedCount++;
         }
 

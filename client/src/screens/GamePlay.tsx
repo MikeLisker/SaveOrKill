@@ -122,8 +122,9 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
   return (
     <>
       <h2 className="round-number">
-        Ronda {round.roundNumber}/{totalRounds}
-        {period && <small>{period}</small>}
+        {selectionType === 'year' && (round.yearLabel || period)
+          ? (round.yearLabel ? 'Año ' + round.yearLabel : period)
+          : <>Ronda {round.roundNumber}/{totalRounds}{period && <small>{period}</small>}</>}
       </h2>
       {previewsPlayed && !votingStarted && (
         <h2 className="repeat-title">Repite la canción que te perdiste</h2>
@@ -164,7 +165,7 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
                   <Play size={18} /> {status === 'blocked' ? 'Activar sonido' : 'Reintentar audio'}
                 </button>
               ) : status === 'loading' ? <span className="audio-loading">Cargando audio…</span> : (
-                <span className="now-playing">Reproduciendo<span aria-hidden="true">...</span></span>
+                <span className="now-playing" data-mode={gameMode}>Reproduciendo<span aria-hidden="true">...</span></span>
               )}
             </div>
             {clock.voting !== null && <small>Votación abierta · {timer} s</small>}

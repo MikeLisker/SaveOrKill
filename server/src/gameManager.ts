@@ -182,6 +182,7 @@ export function markPlayerDisconnected(roomId: string, playerId: string): Room |
     // Si el que se desconectó era host, asignar a otro
     if (!room.players.some((p: Player) => p.isHost) && room.players.length > 0) {
       room.players[0].isHost = true;
+      room.waitingPlayers?.delete(room.players[0].id);
       // Limpiar el flag de host de todos los desconectados
       if (room.disconnectedPlayers) {
         for (const [id, disconnectedData] of room.disconnectedPlayers.entries()) {
@@ -231,14 +232,19 @@ export function findAndMarkPlayerDisconnected(playerId: string): { roomId: strin
 // ============================================================
 async function fetchSongsForConfig(config: GameConfig): Promise<Song[]> {
   if (config.selectionType !== 'genre' || !config.genre) return [];
-  const songs = await deezer.searchByGenre(config.genre, 500);
-  const blocked = ['remix', 'live', 'unplugged', 'acoustic', 'radio edit', 'club mix', 'house mix',
-    'dub', 'bootleg', 'mashup', 'cover', 'edit', 'remix version', 'en vivo', 'karaoke', 'demo', 'track by track',
-    config.genre === 'Soundtrack' ? 'mix' : 'instrumental'];
-  return songs.filter(song => {
-    const title = song.name.toLowerCase();
-    return !blocked.some(word => title.includes(word));
-  });
+  return deezer.searchByGenre(config.genre);
+}
+
+// Un top completo reparte el sorteo entre puestos 1–5, 6–10 y 11–20
+// con pesos 6, 3 y 1 por tema. Se recalcula al retirar temas ya usados.
+export function pickGenreSong(songs: Song[], roll = Math.random()): Song {
+  const weights = songs.map(({genrePosition = 20}) => genrePosition <= 5 ? 6 : genrePosition <= 10 ? 3 : 1);
+  let target = roll * weights.reduce((sum, weight) => sum + weight, 0);
+  for (let i = 0; i < songs.length; i++) {
+    target -= weights[i];
+    if (target < 0) return songs[i];
+  }
+  return songs[songs.length - 1];
 }
 
 async function fetchSongsForVersus(type: string, value: string): Promise<Song[]> {
@@ -443,8 +449,7 @@ function selectSongsWithArtistDistancing(
 
   for (const artist of selectedArtists) {
     const artistSongs = artistSongsMap.get(artist)!;
-    const randomSong = artistSongs[Math.floor(Math.random() * artistSongs.length)];
-    selectedSongs.push(randomSong);
+    selectedSongs.push(pickGenreSong(artistSongs));
 
     // Actualizar historial: este artista acaba de aparecer en esta ronda
     if (!room.artistRoundHistory) {
@@ -567,6 +572,7 @@ export async function generateRound(roomId: string): Promise<Round | null> {
     const round: Round = {
       roundNumber,
       songs: selectedSongs,
+      ...(selectionType === 'year' && yearRange ? {yearLabel: String(yearRange.start + roundNumber - 1)} : {}),
       votes: [],
       isPaused: false,
       timerStarted: false,
@@ -628,7 +634,8 @@ export function submitVote(roomId: string, playerId: string, songId: string): bo
   const room = rooms.get(roomId);
   if (!room || !room.currentRound) return false;
   
-  if (!room.players.some(player => player.id === playerId) ||
+  const voter = room.players.find(player => player.id === playerId);
+  if (!voter ||
       !room.currentRound.songs.some(song => song.id === songId)) return false;
   // Si el jugador está esperando, no permitir voto
   if (room.waitingPlayers && room.waitingPlayers.has(playerId)) {
@@ -637,7 +644,7 @@ export function submitVote(roomId: string, playerId: string, songId: string): bo
   }
   
   room.currentRound.votes = room.currentRound.votes.filter(v => v.playerId !== playerId);
-  room.currentRound.votes.push({ playerId, songId });
+  room.currentRound.votes.push({ playerId, songId, name:voter.name, avatar:voter.avatar });
   
   return true;
 }

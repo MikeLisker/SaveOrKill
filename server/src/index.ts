@@ -289,8 +289,7 @@ io.on('connection', (socket) => {
     if (typeof playerName !== 'string' || !playerName.trim()) return socket.emit('error', {message:'Escribe tu nombre.'});
     const keys = seats.get(room);
     const knownId = key && Array.from(keys ?? []).find(([,value]) => value === key)?.[0];
-    const sameName = (name: string) => name.trim().toLowerCase() === playerName.trim().toLowerCase();
-    const active = room.players.find(p => p.id === socket.id || (p.id === knownId && sameName(p.name)));
+    const active = room.players.find(p => p.id === socket.id || p.id === knownId);
     if (active && !room.isGameStarted) {
       const previous = active.id;
       if (previous !== socket.id) io.sockets.sockets.get(previous)?.leave(roomId);
@@ -303,30 +302,38 @@ io.on('connection', (socket) => {
     }
     if (room.isGameStarted) {
       const absent = room.disconnectedPlayers;
-      const matches = Array.from(absent ?? []).filter(([,p]) => sameName(p.name));
-      const previous = active?.id ?? matches.find(([id]) => id === knownId)?.[0]
-        ?? (matches.length === 1 ? matches[0][0] : undefined);
-      const returning = active ?? (previous && absent?.get(previous));
-      if (!previous || !returning) {
-        socket.emit('error', {message: matches.length > 1
-          ? 'Hay varios jugadores con ese nombre. Vuelve desde tu pestaña original.'
-          : 'La partida está en curso. Para volver, usa el mismo nombre con el que entraste.'});
+      const previous = active?.id ?? (knownId && absent?.has(knownId) ? knownId : undefined);
+      const vacant = !previous && absent?.keys().next().value;
+      if (!previous && !vacant) {
+        socket.emit('error', {message:'La partida está en curso y no hay puestos libres para volver.'});
         return;
       }
+      // Desde otro navegador se ocupa un lugar libre sin heredar votos ni tiempos ajenos.
+      if (vacant) {
+        absent?.delete(vacant);
+        keys?.delete(vacant);
+      }
+      const name = playerName.trim();
       if (active) {
-        if (previous !== socket.id) io.sockets.sockets.get(previous)?.leave(roomId);
+        if (active.id !== socket.id) io.sockets.sockets.get(active.id)?.leave(roomId);
         active.id = socket.id;
+        active.name = name;
+        active.avatar = playerAvatar;
       } else {
-        absent?.delete(previous);
-        room.players.push({id:socket.id, name:returning.name, avatar:returning.avatar,
+        if (previous) absent?.delete(previous);
+        room.players.push({id:socket.id, name, avatar:playerAvatar,
           isHost: !room.players.some(p => p.isHost)});
       }
       const isHost = room.players.some(p => p.id === socket.id && p.isHost);
       assignSeat(room, previous);
-      restoreVoter(room, previous, socket.id);
+      if (previous) {
+        restoreVoter(room, previous, socket.id);
+        room.waitingPlayers?.delete(previous);
+      }
       socket.join(roomId);
       const round = room.currentRound;
-      if (round) {
+      if (round && !isHost && !highlights.has(room)) gameManager.addWaitingPlayer(roomId, socket.id);
+      if (round && previous) {
         for (const vote of round.votes) if (vote.playerId === previous) vote.playerId = socket.id;
       }
       const state = serializeRoom(room);
@@ -530,6 +537,7 @@ io.on('connection', (socket) => {
     console.log(`Transferring host in room ${roomId} to player ${newHostId}`);
     
     if (!hosted(roomId)) return;
+    if (gameManager.getRoom(roomId)?.waitingPlayers?.has(newHostId)) return;
     const updatedRoom = gameManager.transferHost(roomId, newHostId);
     if (updatedRoom) {
       const newHostName = updatedRoom.players.find((p: any) => p.id === newHostId)?.name;
