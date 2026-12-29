@@ -13,12 +13,12 @@ export default function GameModeSelect({ onSelect }: GameModeSelectProps) {
       <div className="mode-grid">
         <button type="button" className="btn btn--save btn--hero" onClick={() => onSelect('save')}>
           <img src="/iconos/Save-it.svg" alt="" aria-hidden="true" width={64} height={64} />
-          SAVE IT
+          SAVE
         </button>
 
         <button type="button" className="btn btn--kill btn--hero" onClick={() => onSelect('eliminate')}>
           <img src="/iconos/Kill-it.svg" alt="" aria-hidden="true" width={64} height={64} />
-          KILL IT
+          KILL
         </button>
       </div>
     </div>

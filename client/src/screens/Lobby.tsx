@@ -9,26 +9,43 @@ interface LobbyProps {
   onStartGame: () => void;
 }
 
+// En la red local por HTTP, Clipboard API puede no estar disponible.
+function copyDuringGesture(text: string) {
+  let written = false;
+  const copy = (event: ClipboardEvent) => {
+    if (!event.clipboardData) return;
+    event.preventDefault();
+    event.clipboardData.setData('text/plain', text);
+    written = true;
+  };
+  document.addEventListener('copy', copy);
+  try {
+    return document.execCommand('copy') && written;
+  } catch {
+    return false;
+  } finally {
+    document.removeEventListener('copy', copy);
+  }
+}
+
 export default function Lobby({ room, isHost, onStartGame }: LobbyProps) {
-  const [copied, setCopied] = React.useState(false);
+  const [copyState, setCopyState] = React.useState<'idle' | 'copied' | 'failed'>('idle');
+  const copied = copyState === 'copied';
   const [transferringHost, setTransferringHost] = React.useState(false);
 
-  const [showLink, setShowLink] = React.useState(false);
-  const link = 'Save or Kill es un juego de salvar o eliminar canciones. ¡Juguemos!\n' + window.location.origin + '?room=' + room.id;
+  const invitation = 'Save or Kill es un juego de salvar o eliminar canciones. ¡Juguemos!\n' + window.location.origin + '?room=' + room.id;
   React.useEffect(() => {
-    if (!copied) return;
-    const timeout = window.setTimeout(() => setCopied(false), 2000);
+    if (copyState === 'idle') return;
+    const timeout = window.setTimeout(() => setCopyState('idle'), 2000);
     return () => window.clearTimeout(timeout);
-  }, [copied]);
+  }, [copyState]);
 
   const copyRoomLink = async () => {
     try {
-      await navigator.clipboard.writeText(link);
-      setCopied(true);
-      setShowLink(false);
+      await navigator.clipboard.writeText(invitation);
+      setCopyState('copied');
     } catch {
-      // En HTTP dentro de la red local el navegador puede deshabilitar el portapapeles.
-      setShowLink(true);
+      setCopyState(copyDuringGesture(invitation) ? 'copied' : 'failed');
     }
   };
 
@@ -131,13 +148,12 @@ export default function Lobby({ room, isHost, onStartGame }: LobbyProps) {
         <button
           type="button"
           onClick={copyRoomLink}
+          aria-live="polite"
           className={`btn ${copied ? 'btn--save' : 'btn--secondary'} btn--sm`}
           style={{ width: 'auto' }}
         >
-          <Copy size={16} /> {copied ? '¡Copiado!' : 'Copiar Enlace'}
+          {copied ? 'Mensaje copiado' : copyState === 'failed' ? 'No se pudo copiar' : <><Copy size={16} /> Copiar enlace</>}
         </button>
-        {showLink && <textarea rows={3} className="invite-text" aria-label="Enlace de la sala" readOnly autoFocus value={link}
-          onFocus={e => e.currentTarget.select()} onClick={e => e.currentTarget.select()} />}
       </div>
 
       <div style={{ marginTop: 'var(--space-sm)' }}>

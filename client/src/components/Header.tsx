@@ -1,3 +1,4 @@
+import { setPreviewVolume } from '../previewVolume';
 import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { ChevronLeft, Volume1, Volume2, VolumeX } from 'lucide-react';
@@ -22,6 +23,13 @@ export default function Header({ children, onBack, showBackButton = true, showVo
   const [isMuted, setIsMuted] = useState(() => localStorage.getItem(MUTE_KEY) === 'true');
   const [showBar, setShowBar] = useState(false);
 
+  const [deviceVolume, setDeviceVolume] = useState(false);
+  useEffect(() => {
+    const onOutput = (event: Event) => setDeviceVolume((event as CustomEvent<boolean>).detail);
+    window.addEventListener('preview-native-volume', onOutput);
+    return () => window.removeEventListener('preview-native-volume', onOutput);
+  }, []);
+
   const lastAudible = useRef(volume || 10);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -44,12 +52,9 @@ export default function Header({ children, onBack, showBackButton = true, showVo
 
   const hasHover = () => window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 
-  // Aplicar volumen y silencio a todo el audio de la página.
-  useEffect(() => {
-    document.querySelectorAll('audio').forEach((audio) => {
-      audio.volume = Math.min(1, Math.max(0, volume / 100));
-      audio.muted = isMuted;
-    });
+  useLayoutEffect(() => {
+    document.querySelectorAll('audio').forEach(audio =>
+      setPreviewVolume(audio, isMuted ? 0 : volume / 100));
     localStorage.setItem(VOLUME_KEY, volume.toString());
     localStorage.setItem(MUTE_KEY, isMuted ? 'true' : 'false');
   }, [volume, isMuted]);
@@ -168,6 +173,7 @@ export default function Header({ children, onBack, showBackButton = true, showVo
           {showBar && (
             <div className="sound__bar" ref={barRef}>
               <div className="sound__label"><span>{silenced ? 'Silenciado' : 'Volumen'}</span><strong>{isMuted ? 0 : volume}%</strong></div>
+              {deviceVolume && <small>Para esta canción usa los botones de volumen del dispositivo.</small>}
               <input
                 type="range"
                 min="0"

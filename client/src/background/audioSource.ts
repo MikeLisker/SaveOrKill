@@ -1,14 +1,9 @@
 /**
  * Analizador de audio compartido para el fondo animado.
  *
- * IMPORTANTE: nunca tocamos la reproducción real. La primera versión usaba
- * `createMediaElementSource(el)`, que REDIRIGE PERMANENTEMENTE la salida del
- * <audio> a través del grafo de Web Audio — si el AudioContext se queda
- * suspendido (política de autoplay, típico en el primer gesto del usuario),
- * el audio se queda mudo aunque el elemento siga "reproduciendo". Eso rompió
- * las previews.
- *
- * Ahora usamos `captureStream()`, que da una COPIA en paralelo de lo que
+ * El analizador no redirige la salida de audio. La ruta de ganancia
+ * de iOS se gestiona aparte en previewVolume.ts.
+ * Usamos `captureStream()`, que da una COPIA en paralelo de lo que
  * suena sin desviar el camino original: el <audio> sigue sonando exactamente
  * igual que antes, se conecte o no el analizador. Si el navegador no soporta
  * `captureStream` (Safari antiguo) o el origen queda "contaminado" por CORS,
@@ -45,7 +40,7 @@ interface CaptureCapableElement extends HTMLAudioElement {
   mozCaptureStream?: () => MediaStream;
 }
 
-function ensureContext(): AudioContext | null {
+export function ensureContext(): AudioContext | null {
   if (audioContext) return audioContext;
   const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Ctor) return null;
@@ -72,7 +67,7 @@ function ensureContext(): AudioContext | null {
 /** Reanuda el AudioContext si el navegador lo suspendió (política de autoplay). */
 let resuming = false;
 export function resumeAudioContext(): void {
-  if (!resuming && audioContext?.state === 'suspended') {
+  if (!resuming && audioContext && (audioContext.state === 'suspended' || String(audioContext.state) === 'interrupted')) {
     resuming = true;
     audioContext.resume().catch(() => {}).finally(() => { resuming = false; });
   }

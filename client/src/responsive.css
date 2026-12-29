@@ -404,7 +404,6 @@ body { padding-top: calc(var(--header-h) + var(--header-offset) + env(safe-area-
 
 
 /* Los grupos pequeños se centran sin repartir el espacio sobrante entre tarjetas. */
-.invite-text { width:100%; resize:vertical; font:inherit; color:inherit; background:var(--surface-1); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:.65rem; }
 [data-screen="lobby"] .screen-container {width:min(100%,56rem);}
 [data-screen="lobby"] .players-grid {
   display:flex !important; flex-wrap:wrap; justify-content:center;
