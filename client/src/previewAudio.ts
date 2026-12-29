@@ -138,7 +138,7 @@ export function playSequence(
   audio: HTMLAudioElement,
   songs: Song[],
   voteDeadline: () => number | null,
-  notify: (index: number, state: Playback, progress: number) => void,
+  notify: (index: number, state: Playback, remainingMs: number) => void,
 ) {
   // En escritorio una pestaña oculta sigue reproduciendo. iPadOS puede identificarse como Mac.
   const mobile = isIOS() || /Android|Mobile/i.test(navigator.userAgent)
@@ -154,7 +154,7 @@ export function playSequence(
   let failures = 0;
   let failedAt = 0;
   let active = false;
-  const report = () => notify(index, state, Math.min(1, position / limit));
+  const report = () => notify(index, state, Math.max(0, limit - position));
   const pause = () => {
     if (active && state === 'playing') position = Math.max(position, cancel?.elapsed() ?? position);
     active = false;

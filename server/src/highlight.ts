@@ -3,7 +3,7 @@ import type { Room, Round, Song } from './types.js';
 type Highlight = Pick<Song, 'name' | 'artist' | 'albumArt'> & { votes: number };
 
 const tallies = new WeakMap<Room, Map<string, Highlight>>();
-type Voter = { name: string; avatar?: number; elapsed: number; rounds: number };
+export type Voter = { id: string; name: string; avatar?: number; elapsed: number; rounds: number; best: number; picks: Map<Round,string> };
 const voters = new WeakMap<Room, Map<string,Voter>>();
 const voted = new WeakMap<Round, Set<Voter>>();
 const scores = new WeakMap<Room, [number, number]>();
@@ -16,6 +16,7 @@ export function restoreVoter(room: Room, previous: string, current: string) {
   if (!list || !player) return;
   const profile = room.players.find(p => p.id === current);
   if (profile) {
+    player.id = current;
     player.name = profile.name;
     player.avatar = profile.avatar;
   }
@@ -29,15 +30,18 @@ export function recordTime(room: Room, id: string, elapsed: number) {
   if (!round || !player || elapsed < 0) return;
   const list = voters.get(room) ?? new Map<string,Voter>();
   voters.set(room,list);
-  const voter = list.get(id) ?? {name: player.name, avatar: player.avatar, elapsed: 0, rounds: 0};
+  const voter = list.get(id) ?? {id, name: player.name, avatar: player.avatar, elapsed: 0, rounds: 0, best: Infinity, picks: new Map<Round,string>()};
   const seen = voted.get(round) ?? new Set<Voter>();
   if (seen.has(voter)) return;
   seen.add(voter);
   voted.set(round,seen);
+  voter.best = Math.min(voter.best, elapsed);
   voter.elapsed += elapsed;
   voter.rounds++;
   list.set(id,voter);
 }
+
+import { podium, story, clearStory, trackDuel } from './summary.js';
 
 export function gameStats(room: Room) {
   const ranked = Array.from(voters.get(room)?.values() ?? [], v => ({
@@ -49,6 +53,8 @@ export function gameStats(room: Room) {
   const firstWins = config?.mode === 'eliminate' ? a < b : a > b;
   return {
     ranked,
+    ...podium(Array.from(voters.get(room)?.values() ?? []), room),
+    ...story(room, a, b),
     unranked: (room.players ?? []).filter(p => !voters.get(room)?.has(p.id))
       .map(({ name, avatar }) => ({ name, avatar })),
     duel: duel ? {
@@ -62,6 +68,7 @@ const counted = new WeakSet<Round>();
 export const highlights = new WeakMap<Room, Highlight | null>();
 
 export function resetHighlight(room: Room) {
+  clearStory(room);
   voters.delete(room);
   scores.delete(room);
   tallies.delete(room);
@@ -73,11 +80,13 @@ export function countRound(room: Room) {
   const round = room.currentRound;
   if (!round || counted.has(round)) return;
   counted.add(round);
+  trackDuel(room, round, versusOrder.get(round));
   const tally = tallies.get(room) ?? new Map<string, Highlight>();
   tallies.set(room, tally);
   for (const vote of round.votes) {
     const song = round.songs.find(s => s.id === vote.songId);
     if (!song) continue;
+    voters.get(room)?.get(vote.playerId)?.picks.set(round, song.id);
     const order = versusOrder.get(round);
     if (order) {
       const side = order.indexOf(song.id);

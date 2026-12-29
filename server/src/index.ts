@@ -1,6 +1,7 @@
 // Carga server/.env antes que nada: sin esto, SPOTIFY_CLIENT_ID/SECRET
 // nunca llegaban a process.env aunque el archivo existiera.
 import 'dotenv/config';
+import { prepareStory } from './summary.js';
 import { randomUUID } from 'node:crypto';
 import { gameStats, recordTime, restoreVoter, countRound, finishHighlight, highlights, resetHighlight } from './highlight.js';
 import express from 'express';
@@ -110,7 +111,11 @@ const io = new Server(httpServer, {
 
 app.use(cors(corsOptions));
 app.use(express.json());
-app.use(express.static(clientBuildPath));
+app.use(express.static(clientBuildPath, {
+  setHeaders(res, file) {
+    if (file.endsWith('index.html')) res.setHeader('Cache-Control', 'no-store');
+  }
+}));
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok' });
@@ -269,6 +274,15 @@ io.on('connection', (socket) => {
     const room = gameManager.getRoom(roomId);
     return room?.players.some(p => p.id === socket.id && p.isHost) ? room : undefined;
   }
+  // El HTML puede cambiar aunque el proceso del servidor siga activo.
+  socket.on('check-client-version', async (version: string) => {
+    if (typeof version !== 'string' || !version) return;
+    try {
+      const html = await fs.promises.readFile(path.join(clientBuildPath,'index.html'),'utf8');
+      const latest = html.match(/src="[^"]*\/index-([\w-]+)\.js"/)?.[1];
+      if (latest && version !== latest) socket.emit('client-update', latest);
+    } catch { /* En desarrollo Vite sirve el HTML por separado. */ }
+  });
   console.log('User connected:', socket.id);
 
   socket.on('create-room', ({ playerName, playerAvatar }) => {
@@ -369,6 +383,7 @@ io.on('connection', (socket) => {
     const room = hosted(roomId);
     if (!room || room.isGameStarted || advancing.has(room)) return;
     resetHighlight(room);
+    prepareStory(room, config);
     advancing.add(room);
     try {
       io.to(roomId).emit('game-loading', { loadedYears: 0, totalYears: 1 });
@@ -537,6 +552,16 @@ io.on('connection', (socket) => {
         }
       }
     }
+  });
+
+  socket.on('change-avatar', ({ roomId, avatar } = {}) => {
+    if (!Number.isInteger(avatar) || avatar < 1 || avatar > 16) return;
+    const room = gameManager.getRoom(roomId);
+    if (!room || room.isGameStarted || advancing.has(room)) return;
+    const player = room.players.find(p => p.id === socket.id);
+    if (!player || player.avatar === avatar) return;
+    player.avatar = avatar;
+    io.to(roomId).emit('avatar-changed', { roomId, playerId: socket.id, avatar });
   });
 
   socket.on('transfer-host', ({ roomId, newHostId }) => {

@@ -38,6 +38,10 @@ const getServerUrl = () => {
 export const SERVER_URL = getServerUrl();
 
 export const socket: Socket = io(SERVER_URL, {
+  // En los túneles, una petición HTTP inicial puede devolver el aviso del
+  // proveedor. Abrir WebSocket directamente y conservar polling de respaldo.
+  transports: ['websocket', 'polling'],
+  tryAllTransports: true,
   autoConnect: true,
   reconnection: true,
   reconnectionDelay: 1000,

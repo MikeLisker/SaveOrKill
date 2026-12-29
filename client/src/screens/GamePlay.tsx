@@ -33,7 +33,7 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
   const cleanup = useRef<(() => void) | undefined>();
   const replayTimer = useRef<number>();
   const sequence = useRef<ReturnType<typeof playSequence>>();
-  const [clip, setClip] = useState({ index:0, progress:0 });
+  const [clip, setClip] = useState({ index:0, remainingMs:CLIP_MS });
   const deadline = useRef<number | null>(null);
   deadline.current = clock.voting == null ? null : clock.voting + VOTING_SECONDS * 1000;
   const started = clock.preview !== null;
@@ -67,9 +67,9 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
   useEffect(() => {
     if (!started || !audioRef.current) return;
     const player = playSequence(audioRef.current, tracks.current, () => deadline.current,
-      (index, state, progress) => {
+      (index, state, remainingMs) => {
         setStatus(state);
-        setClip({index, progress});
+        setClip({index, remainingMs});
       });
     sequence.current = player;
     return () => {
@@ -155,11 +155,27 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
       )}
 
       {showingPreview && currentPreviewIndex >= 0 && currentPreviewIndex < round.songs.length && (
-        <section className="live-clip">
-          <img className="live-cover" src={song.albumArt} alt={`Carátula de ${song.name}`} width={380} height={380} />
+        <section className="live-clip" data-starting={currentPreviewIndex === 0 && status === 'loading'} data-entering={currentPreviewIndex === 0 && status === 'playing'} data-ending={
+          currentPreviewIndex === round.songs.length - 1 && status === 'playing' && clip.remainingMs <= 320
+        }>
+          {/* Conserva la portada anterior durante el fundido y prepara solo la siguiente. */}
+          <div className="live-cover">
+            {[currentPreviewIndex - 1, currentPreviewIndex, currentPreviewIndex + 1].map(index => {
+              const track = round.songs[index];
+              if (!track) return null;
+              const current = index === currentPreviewIndex;
+              return (
+                <img key={index} src={track.albumArt} decoding="async"
+                  className={current ? 'cover-current' : undefined}
+                  alt={current ? 'Carátula de ' + track.name : ''} />
+              );
+            })}
+          </div>
           <div className="live-info">
-            <h3>{song.name}</h3>
-            <p>{song.artist}</p>
+            <div key={currentPreviewIndex} className={currentPreviewIndex > 0 ? 'clip-enter' : undefined}>
+              <h3>{song.name}</h3>
+              <p>{song.artist}</p>
+            </div>
             <div role="status" className="clip-status">
               {status === 'blocked' || status === 'failed' ? (
                 <button type="button" className="btn btn--white" onClick={() => sequence.current?.resume()}>

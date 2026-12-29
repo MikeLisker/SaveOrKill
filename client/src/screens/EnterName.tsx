@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { Edit2, Check } from 'lucide-react';
+import AvatarPicker, { avatarCount } from '../components/AvatarPicker';
+import { Edit2 } from 'lucide-react';
 
 interface EnterNameProps {
   onSubmit: (name: string, avatar: number, isReconnect?: boolean) => void;
@@ -12,23 +13,12 @@ export default function EnterName({ onSubmit, isReconnect = false }: EnterNamePr
   const [showAvatarMenu, setShowAvatarMenu] = useState(false);
   const [hoveredOver, setHoveredOver] = useState(false);
 
-  const avatarCount = 16;
 
   // Generar avatar aleatorio al cargar
   useEffect(() => {
     const randomAvatar = Math.floor(Math.random() * avatarCount) + 1;
     setSelectedAvatar(randomAvatar);
   }, []);
-
-  // Cerrar el selector de avatar con Escape
-  useEffect(() => {
-    if (!showAvatarMenu) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowAvatarMenu(false);
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [showAvatarMenu]);
 
   const handleAvatarSelect = (avatarNum: number) => {
     setSelectedAvatar(avatarNum);
@@ -128,60 +118,9 @@ export default function EnterName({ onSubmit, isReconnect = false }: EnterNamePr
             </p>
           </div>
 
-          {/* Avatar Selection Modal */}
           {showAvatarMenu && (
-            <div
-              className="modal-backdrop"
-              role="presentation"
-              onClick={() => setShowAvatarMenu(false)}
-            >
-              <div
-                className="modal modal--wide"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Elige tu avatar"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <h2 className="modal__title">Elige tu Avatar</h2>
-
-                <div className="avatar-grid">
-                  {Array.from({ length: avatarCount }, (_, i) => i + 1).map((avatarNum) => (
-                    <button
-                      type="button"
-                      key={avatarNum}
-                      onClick={() => handleAvatarSelect(avatarNum)}
-                      aria-label={`Avatar ${avatarNum}`}
-                      aria-pressed={selectedAvatar === avatarNum}
-                      className={`avatar-option ${selectedAvatar === avatarNum ? 'is-selected' : ''}`}
-                    >
-                      <img
-                        src={`/Avatares/${avatarNum}.png`}
-                        alt={`Avatar ${avatarNum}`}
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).style.display = 'none';
-                          const parent = (e.target as HTMLImageElement).parentElement;
-                          if (parent) {
-                            parent.style.backgroundColor = `hsl(${avatarNum * 22.5}, 70%, 50%)`;
-                            const fallback = document.createElement('div');
-                            fallback.textContent = avatarNum.toString();
-                            fallback.style.fontSize = '32px';
-                            fallback.style.fontWeight = 'bold';
-                            fallback.style.color = '#fff';
-                            fallback.style.textShadow = '0 2px 4px rgba(0,0,0,0.3)';
-                            parent.appendChild(fallback);
-                          }
-                        }}
-                      />
-                      {selectedAvatar === avatarNum && (
-                        <span className="avatar-option__check" aria-hidden="true">
-                          <Check size={14} strokeWidth={3} />
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
+            <AvatarPicker selectedAvatar={selectedAvatar} onSelect={handleAvatarSelect}
+              onClose={() => setShowAvatarMenu(false)} />
           )}
 
           {/* Un <form> para que Enter envíe: antes había que apuntar al botón */}

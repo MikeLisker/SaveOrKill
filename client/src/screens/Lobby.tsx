@@ -1,9 +1,11 @@
+import AvatarPicker from '../components/AvatarPicker';
 import type { Room } from '../types';
-import { Users, Copy, Crown, Play, Loader, Wand2 } from 'lucide-react';
+import { Users, Copy, Edit2, Crown, Play, Loader, Wand2 } from 'lucide-react';
 import { socket } from '../socket';
 import React from 'react';
 
 interface LobbyProps {
+  myId?: string;
   room: Room;
   isHost: boolean;
   onStartGame: () => void;
@@ -28,7 +30,9 @@ function copyDuringGesture(text: string) {
   }
 }
 
-export default function Lobby({ room, isHost, onStartGame }: LobbyProps) {
+export default function Lobby({ myId, room, isHost, onStartGame }: LobbyProps) {
+  const [editing, setEditing] = React.useState(false);
+  const me = room.players.find(player => player.id === (myId ?? socket.id));
   const [copyState, setCopyState] = React.useState<'idle' | 'copied' | 'failed'>('idle');
   const copied = copyState === 'copied';
   const [transferringHost, setTransferringHost] = React.useState(false);
@@ -58,6 +62,13 @@ export default function Lobby({ room, isHost, onStartGame }: LobbyProps) {
 
   return (
     <div className="screen-container">
+      {editing && me && (
+        <AvatarPicker selectedAvatar={me.avatar} onClose={() => setEditing(false)}
+          onSelect={avatar => {
+            if (avatar !== me.avatar) socket.emit('change-avatar', { roomId: room.id, avatar });
+            setEditing(false);
+          }} />
+      )}
       <div style={{ width: '100%', marginBottom: 'clamp(0.6rem, 0.8vw, 0.8rem)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 'clamp(0.8rem, 1.2vw, 1rem)' }}>
           <h2 style={{ fontSize: 'clamp(1.1rem, 3.2vh + 0.8vw, 2rem)', margin: 0, display: 'flex', alignItems: 'center', gap: 'clamp(8px, 1.6vh + 1vw, 15px)' }}>
@@ -108,28 +119,21 @@ export default function Lobby({ room, isHost, onStartGame }: LobbyProps) {
                 marginBottom: 'clamp(0.6rem, 1.5vw, 1rem)',
                 fontSize: 'clamp(1.2rem, 3vw, 1.8rem)',
                 fontWeight: 'bold',
-                overflow: 'hidden',
                 position: 'relative'
               }}>
-                <img
+                {player === me && !transferringHost && (
+                  <button type="button" className="lobby-avatar-edit" aria-label="Cambiar mi avatar"
+                    onClick={() => setEditing(true)}>
+                    <span><Edit2 size={18} color="white" aria-hidden="true" /></span>
+                  </button>
+                )}
+                <img key={player.avatar}
                   src={`/Avatares/${player.avatar}.png`}
                   alt={player.name}
                   style={{
                     width: '100%',
                     height: '100%',
-                    objectFit: 'cover'
-                  }}
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).style.display = 'none';
-                    const parent = (e.target as HTMLImageElement).parentElement;
-                    if (parent) {
-                      parent.style.backgroundColor = `hsl(${player.avatar * 22.5}, 70%, ${player.isHost ? '60%' : '50%'})`;
-                      parent.style.color = '#fff';
-                      parent.style.textShadow = '0 2px 4px rgba(0,0,0,0.3)';
-                      const fallback = document.createElement('div');
-                      fallback.textContent = player.avatar.toString();
-                      parent.appendChild(fallback);
-                    }
+                    borderRadius: '50%', objectFit: 'cover'
                   }}
                 />
               </div>

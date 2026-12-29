@@ -4,19 +4,40 @@ import type { GameMode, Round } from '../types';
 
 export type Highlight = { name: string; artist: string; albumArt: string; votes: number };
 export type GameStats = {
+  fact?: string;
+  source?: string;
+  images?: string[];
+  best?: number;
+  affinity?: {same:number; shared:number};
+  awards?: {title:string; detail:string; people:{name:string; avatar?:number}[]}[];
   unranked?: {name:string; avatar:number}[];
   ranked: {name: string; avatar?:number; ms: number; rounds: number}[];
   duel: { type: 'artist' | 'genre' | 'decade' | 'year'; options: string[]; votes: number[]; winner: string | null } | null;
 };
 
-function VoteTimes({ ranked, unranked = [] }: GameStats) {
+function VoteTimes({ ranked, unranked = [], awards, best, affinity }: GameStats) {
   const fast = ranked[0]?.ms;
   const slow = ranked[ranked.length - 1]?.ms;
   const rows = [...ranked, ...unranked.map(player => ({...player, ms:null, rounds:0}))];
   if (!rows.length) return null;
+  if (rows.length >= 3 && awards?.length) return (
+    <section className="time-board card awards">
+      <h2>Premios de la partida</h2>
+      <ol>{awards.map(({title,detail,people}) => (
+        <li key={title}>
+          <div className="award-faces">{people.map((p,i) =>
+            <img key={i} src={`/Avatares/${p.avatar ?? 1}.png`} alt="" />)}</div>
+          <div><b>{title}</b><strong>{people.map(p=>p.name).join(' · ')}</strong><small>{detail}</small></div>
+        </li>
+      ))}</ol>
+    </section>
+  );
   return (
     <section className="time-board card">
-      <h2>Tiempo medio de voto</h2>
+      <h2>{rows.length === 1 ? 'Tu partida' : rows.length === 2 ? 'Afinidad musical' : 'Tiempo medio de voto'}</h2>
+      {rows.length === 2 && <div>{affinity ? 'Coincidieron en ' + affinity.same + ' de ' + affinity.shared + (affinity.shared === 1 ? ' ronda' : ' rondas') : 'Sin rondas votadas en común'}</div>}
+      {best != null && <div>Tu voto más rápido · {(best/1000).toFixed(2).replace('.', ',')} s</div>}
+      {rows.length <= 2 && <small>Tiempo medio de voto</small>}
       <ol>
         {rows.map(({name, avatar, ms, rounds}, i) => (
           <li key={i}>
@@ -51,30 +72,47 @@ export default function GameFinished({ stats, highlight, isHost, round, mode, pl
   const participants = stats?.unranked ? stats.ranked.length + stats.unranked.length : playerCount;
   const duel = stats?.duel;
   const labels = {artist:'Artista', genre:'Género', year:'Año', decade:'Década'};
+  const winner = duel?.winner;
+  const images = stats?.images ?? [];
   const covers = highlight?.albumArt ? [{id:"highlight", albumArt:highlight.albumArt}] : round?.songs.filter(song => song.albumArt).slice(0, 2);
   return (
     <section className="screen-container finale" data-mode={mode}>
-      <h1>¡Juego terminado!</h1>
+      <h1 className={winner ? "winner-title" : undefined}>{duel ? (winner ? labels[duel.type] + (duel.type === 'decade' ? ' ganadora' : ' ganador') : 'Empate en Versus') : '¡Juego terminado!'}</h1>
       <div className="finale-grid">
         <div className="record-summary">
+          {duel ? (
+            <div className="winner-panel">
+              <h2 className="winner-name">{winner ?? duel.options.join(' · ')}</h2>
+              <div className="winner-art" data-many={images.length >= 4}>
+                {images.slice(0,images.length >= 4 ? 4 : 1).map((src,i)=>
+                  <img key={i} src={src} alt="" onError={e=>{e.currentTarget.hidden=true;}} />)}
+                <span>{winner ?? 'VS'}</span>
+              </div>
+              <div className="duel-summary">
+                <div className="duel-score">{duel.options.map((option,i)=>
+                  <div key={i} data-win={option===winner}><b>{duel.votes[i]}</b>{option}</div>)}</div>
+              </div>
+            </div>
+          ) : (
           <div className="finale-art" data-featured={!!highlight?.albumArt} aria-hidden="true">
             {covers?.map(song => <img key={song.id} src={song.albumArt} alt="" onError={e => { e.currentTarget.hidden = true; }} />)}
             <div className="finale-vinyl"><Mark strokeWidth={3.5} /></div>
           </div>
-          {highlight && (
+          )}
+          {!duel && highlight && (
             <div className="finale-song">
               <span>La más votada · {highlight.votes} {highlight.votes === 1 ? 'voto' : 'votos'}</span>
               <strong>{highlight.name}</strong>
               {highlight.artist}
             </div>
           )}
-          {duel && (
-            <div className="duel-summary">
-              <strong>{duel.winner ? labels[duel.type] + (duel.type === 'decade' ? ' ganadora' : ' ganador') + ' · ' + duel.winner : 'Empate en Versus'}</strong>
-              <span>{mode === 'eliminate' ? 'Votos para eliminar' : 'Votos para salvar'}</span>
-              {duel.options[0]} {duel.votes[0]} – {duel.votes[1]} {duel.options[1]}
-            </div>
-          )}
+          {stats?.fact && <div className="finale-fact">
+            <strong>¿Sabías que…?</strong>
+            {stats.fact}
+            {stats.source && <a href={stats.source} target="_blank" rel="noopener noreferrer">
+              Fuente · {new URL(stats.source).hostname.replace(/^www\./, '')}
+            </a>}
+          </div>}
         </div>
         {stats && <VoteTimes {...stats} />}
       </div>

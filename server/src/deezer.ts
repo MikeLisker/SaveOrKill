@@ -1266,3 +1266,11 @@ export async function searchGenres(query: string): Promise<string[]> {
   console.log(`Found ${genres.length} genres matching "${query}"`);
   return genres;
 }
+
+// Perfil para Versus. No pide pistas adicionales.
+export async function artistProfile(name: string) {
+  const response = await metadata(DEEZER_API + '/search/artist', { params: { q: name, limit: 50 } });
+  const hit = response.data.data.find(row => row.name?.toLowerCase() === name.trim().toLowerCase());
+  if (!hit) return;
+  return { image: hit.picture_big || hit.picture_medium || '' };
+}
