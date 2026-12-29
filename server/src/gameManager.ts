@@ -4,6 +4,7 @@ import { artistDeck, rememberRound } from './artistMode.js';
 import type { Room, Player, GameConfig, Round, Song } from './types.js';
 import * as deezer from './deezer.js';
 
+export const MAX_PLAYERS = 8;
 const rooms = new Map<string, Room>();
 const expiry = new Map<string, NodeJS.Timeout>();
 
@@ -86,7 +87,7 @@ export function joinRoom(roomId: string, playerName: string, playerId: string, p
   if (!room) return null;
   
   // Limitar a 8 jugadores
-  if (room.players.length >= 8) return null;
+  if (room.players.length >= MAX_PLAYERS) return null;
   
   // Verificar que no exista ya
   const existingPlayer = room.players.find(p => p.id === playerId);

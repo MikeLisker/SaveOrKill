@@ -14,8 +14,10 @@
 .container > :not(.modal-backdrop), .screen-container > * {
   flex-shrink: 0;
   min-width: 0;
-  max-width: 100%;
 }
+/* Respetar el ancho propio de cada tarjeta y limitar los demás hijos. */
+:where(.container > :not(.modal-backdrop), .screen-container > *) { max-width: 100%; }
+.container[data-screen="loading"] .card { width: min(100%, 32rem); }
 .container > .screen-container { flex: 1 0 auto; min-height: min-content; }
 .container :is(.btn, .card, .selector-container, .btn-row) { min-width: 0; }
 .container input:not([type=range]) { min-width: 0; font-size: max(16px,1rem) !important; }

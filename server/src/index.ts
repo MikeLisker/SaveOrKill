@@ -280,7 +280,7 @@ io.on('connection', (socket) => {
   });
 
   type Join = {roomId: string; playerName: string; playerAvatar: number; playerId?: string; key?: string};
-  function join({roomId, playerName, playerAvatar, key}: Join) {
+  function join({roomId, playerName, playerAvatar, key, playerId}: Join) {
     const room = gameManager.getRoom(roomId);
     if (!room) {
       socket.emit('error', {message: 'La sala no fue encontrada'});
@@ -289,7 +289,10 @@ io.on('connection', (socket) => {
     if (typeof playerName !== 'string' || !playerName.trim()) return socket.emit('error', {message:'Escribe tu nombre.'});
     const keys = seats.get(room);
     const knownId = key && Array.from(keys ?? []).find(([,value]) => value === key)?.[0];
-    const active = room.players.find(p => p.id === socket.id || p.id === knownId);
+    // Una pestaña duplicada puede copiar sessionStorage. Solo una reconexión
+    // automática con el id y la clave correctos puede relevar un socket vivo.
+    const active = room.players.find(p => p.id === socket.id ||
+      (p.id === knownId && (playerId === knownId || !io.sockets.sockets.has(p.id))));
     if (active && !room.isGameStarted) {
       const previous = active.id;
       if (previous !== socket.id) io.sockets.sockets.get(previous)?.leave(roomId);
@@ -303,15 +306,17 @@ io.on('connection', (socket) => {
     if (room.isGameStarted) {
       const absent = room.disconnectedPlayers;
       const previous = active?.id ?? (knownId && absent?.has(knownId) ? knownId : undefined);
-      const vacant = !previous && absent?.keys().next().value;
-      if (!previous && !vacant) {
-        socket.emit('error', {message:'La partida está en curso y no hay puestos libres para volver.'});
+      if (!active && room.players.length >= gameManager.MAX_PLAYERS) {
+        socket.emit('error', {message: 'La sala está llena. El máximo es de ' + gameManager.MAX_PLAYERS + ' jugadores.'});
         return;
       }
-      // Desde otro navegador se ocupa un lugar libre sin heredar votos ni tiempos ajenos.
-      if (vacant) {
-        absent?.delete(vacant);
-        keys?.delete(vacant);
+      // Conserva los asientos desconectados mientras quede capacidad.
+      if (!previous && absent && room.players.length + absent.size >= gameManager.MAX_PLAYERS) {
+        const oldest = absent.keys().next().value;
+        if (oldest) {
+          absent.delete(oldest);
+          keys?.delete(oldest);
+        }
       }
       const name = playerName.trim();
       if (active) {
@@ -341,7 +346,8 @@ io.on('connection', (socket) => {
         ...state, clock: round && roundClock(round), gameEnded: highlights.has(room), highlight: highlights.get(room), stats: highlights.has(room) ? gameStats(room) : undefined,
         results: !!round && finished.has(round), host: isHost
       });
-      socket.to(roomId).emit('player-reconnected', {room:state, message:playerName + ' se ha reconectado'});
+      if (previous) socket.to(roomId).emit('player-reconnected', {room:state, message:name + ' se ha reconectado'});
+      else socket.to(roomId).emit('player-joined', state);
       return;
     }
     // Partida no activa: unirse normalmente
