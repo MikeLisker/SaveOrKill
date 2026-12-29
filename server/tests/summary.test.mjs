@@ -42,7 +42,7 @@ import axios from 'axios';
 // Adelantar el reloj de las solicitudes simuladas sin esperar los límites de red.
 let clock=Date.now();
 test.beforeEach(t=>{t.mock.method(Date,'now',()=>clock+=10000);});
-import {story} from '../dist/summary.js';
+import {story,prepareEditions} from '../dist/summary.js';
 import {parseHistory} from '../dist/webHistory.js';
 
 const yearTable=(year)=>'<table class="wikitable"><tr><th>No.</th><th>Title</th><th>Artist</th></tr>'+
@@ -144,15 +144,17 @@ test('género admite solo artistas con vínculo explícito y descarta fechas imp
   assert.match(result[0].fact,/2004.*Q2/);
 });
 
-test('un resultado tardío no cambia la pantalla final ni se hereda en la próxima partida',async t=>{
+test('un resultado tardío completa la pantalla una sola vez',async t=>{
   let deliver;
   t.mock.method(axios,'get',()=>new Promise(resolve=>{deliver=resolve}));
   const room={gameConfig:{selectionType:'year',yearRange:{start:1985,end:1985}}};
-  const pending=prepareStory(room,room.gameConfig);
+  let updates=0;
+  const pending=prepareStory(room,room.gameConfig,()=>updates++);
   assert.equal(story(room,0,0).fact,undefined);
   deliver({data:{parse:{text:{'*':yearTable(1985)}}}});
   await pending;
-  assert.equal(story(room,0,0).fact,undefined);
+  assert.match(story(room,0,0).fact,/1985/);
+  assert.equal(updates,1);
 });
 
 const duelArtists = {selectionType:'versus',mode:'save',
@@ -195,4 +197,44 @@ test('Versus 3-2 conserva el álbum del ganador si fallan ambas fuentes externas
     assert.equal(result.source,'https://www.deezer.com/album/'+id);
     assert.equal(result,story(room,3,2));
   }
+});
+
+test('descarta resultados tardíos de una partida reiniciada',async t=>{
+  let deliver, updates=0;
+  t.mock.method(axios,'get',()=>new Promise(resolve=>{deliver=resolve}));
+  const room={gameConfig:{selectionType:'year',yearRange:{start:1986,end:1986}}};
+  const pending=prepareStory(room,room.gameConfig,()=>updates++);
+  story(room,0,0);
+  resetHighlight(room);
+  deliver({data:{parse:{text:{'*':yearTable(1986)}}}});
+  await pending;
+  assert.equal(updates,0);
+  assert.equal(story(room,0,0).fact,undefined);
+});
+
+for(const [type,a,b] of [['artist','Uno','Dos'],['genre','salsa','rock'],['year','1991','2002'],['decade','1990s','2000s']]){
+  test('Respaldo en vivo sin fuentes principales, normal y versus de '+type,async t=>{
+    t.mock.method(axios,'get',async url=>{
+      if(!url.includes('/track/')) throw Error('503');
+      const id=url.split('/').pop();
+      return {data:{id,title:'Tema '+id,artist:{name:id==='11'?'Uno':'Dos'},release_date:(id==='11'?'1991':'2002')+'-03-01'}};
+    });
+    for(const duel of [false,true]){
+      const config=duel?{selectionType:'versus',mode:'eliminate',versusConfig:{type,option1:a,option2:b}}:
+        {selectionType:type,[type]:a,[type+'Range']:{start:parseInt(a),end:parseInt(a)}};
+      const room={gameConfig:config};
+      await prepareStory(room,config);
+      const round={songs:duel?[{id:'22'},{id:'11'}]:[{id:'11'}]};
+      await prepareEditions(room,round,duel?['11','22']:undefined);
+      const result=story(room,3,2);
+      assert.match(result.fact,duel?/2002.*Tema 22.*Dos/:/1991.*Tema 11.*Uno/);
+      assert.equal(result.source,'https://www.deezer.com/track/'+(duel?'22':'11'));
+    }
+  });
+}
+test('no confunde una reedición con un lanzamiento del año seleccionado',async t=>{
+  const {editionFact}=await import('../dist/musicHistory.js');
+  t.mock.method(axios,'get',async()=>({data:{id:3,title:'Tema',artist:{name:'Artista'},release_date:'2021-03-04'}}));
+  assert.deepEqual(await editionFact({type:'year',name:'1991'},{id:'3'}),[]);
+  assert.deepEqual(await editionFact({type:'artist',name:'Otra'},{id:'3'}),[]);
 });

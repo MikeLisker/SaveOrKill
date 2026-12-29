@@ -1275,17 +1275,18 @@ export async function artistProfile(name: string) {
   return { id: Number.isSafeInteger(hit.id) ? hit.id : undefined, image: hit.picture_big || hit.picture_medium || '' };
 }
 
-// Respaldo de fechas de edición. Comparte la consulta del catálogo de Versus.
+// Respaldo de fechas de edición. Consultar en vivo en cada partida.
 export async function albumMilestones(id: number, name: string) {
-  const response = await metadata(DEEZER_API + '/artist/' + id + '/albums', {params:{limit:100}});
+  const response = await axios.get(DEEZER_API + '/artist/' + id + '/albums', {params:{limit:100},timeout:6000});
+  if(!Array.isArray(response.data?.data)) return [];
   const today = new Date().toISOString().slice(0,10);
-  const albums = response.data.data.filter(row =>
+  const albums = response.data.data.filter((row:any) =>
     row.record_type === 'album' && Number.isSafeInteger(row.id) && row.id > 0 &&
     typeof row.title === 'string' && row.title.trim() && !/deluxe|remaster|anniversary|karaoke/i.test(row.title) &&
     /^(19|20)\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(row.release_date) &&
     row.release_date <= today && (!row.artist?.id || row.artist.id === id));
-  return albums.map(row => ({
+  return albums.map((row:any) => ({
     fact: 'En ' + row.release_date.slice(0,4) + ', ' + name + ' lanzó el álbum «' + row.title + '».',
     source: 'https://www.deezer.com/album/' + row.id
-  })).filter(item => item.fact.length <= 115);
+  })).filter((item:{fact:string}) => item.fact.length <= 115);
 }

@@ -6,7 +6,7 @@ let nextRequest=0;
 async function query(path:string,params:Record<string,string>,retry=true):Promise<any> {
   const now=Date.now();
   const delay=Math.max(0,nextRequest-now);
-  if(delay>6000) return {};
+  if(delay>16000) return {};
   nextRequest=now+delay+1100;
   if(delay) await new Promise(resolve=>setTimeout(resolve,delay));
   try {

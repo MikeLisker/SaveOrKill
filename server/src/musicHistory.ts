@@ -132,3 +132,27 @@ export function additionalFacts(topic:Topic):Promise<Fact[]> {
   pending.set(id,request);
   return request;
 }
+
+// Respaldo en vivo de la edición concreta de una canción de esta partida.
+// La fecha de la edición no necesariamente es la del estreno original.
+export async function editionFact(topic:Topic, song:{id:string;artist:string;name:string}):Promise<Fact[]> {
+  if(!/^\d+$/.test(song.id)) return [];
+  const {data}=await axios.get('https://api.deezer.com/track/'+song.id,{timeout:4500,maxContentLength:250000});
+  const date=data?.release_date;
+  if(String(data?.id)!==song.id || typeof data.artist?.name!=='string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) || date>new Date().toISOString().slice(0,10)) return [];
+  const time=new Date(date);
+  if(!Number.isFinite(+time)||time.toISOString().slice(0,10)!==date) return [];
+  const year=time.getUTCFullYear();
+  if(year<1900) return [];
+  if(topic.type==='year'||topic.type==='decade'){
+    const from=parseInt(topic.name,10);
+    const to=(topic.end??from)+(topic.type==='decade'?9:0);
+    if(!(year>=from && year<=to)) return [];
+  }
+  if(topic.type==='artist' && normalize(data.artist.name)!==normalize(topic.name)) return [];
+  const title=data.title_short||data.title;
+  if(typeof title!=='string'||!title.trim()) return [];
+  const fact='En '+year+' se publicó esta edición de «'+title+'» de '+data.artist.name+'.';
+  return fact.length<=115?[{fact,source:'https://www.deezer.com/track/'+song.id}]:[];
+}

@@ -55,7 +55,7 @@ export function parseHistory(html:string,source:string,label:string,year?:number
   return facts;
 }
 
-let next=0;
+const queues=new Map<string,number>();
 export async function webHistory(topic:Topic,key:string,related:(page:string,html:string,includeOrigin?:boolean)=>Promise<Fact[]>):Promise<Fact[]> {
   const genre=topic.type==='genre';
   const start=parseInt(topic.name,10);
@@ -66,9 +66,9 @@ export async function webHistory(topic:Topic,key:string,related:(page:string,htm
   const page=genre?label:'Billboard Year-End Hot 100 singles of '+year;
   const base='https://'+(genre?'es':'en')+'.wikipedia.org';
   const now=Date.now();
-  const delay=Math.max(0,next-now);
-  if(delay>5000) return genre ? related(page,'').catch(()=>[]) : [];
-  next=now+delay+2300;
+  const delay=Math.max(0,(queues.get(base)??0)-now);
+  if(delay>20000) return genre ? related(page,'').catch(()=>[]) : [];
+  queues.set(base,now+delay+2300);
   if(delay) await new Promise(resolve=>setTimeout(resolve,delay));
   try {
     const {data}=await axios.get(base+'/w/api.php',{params:{action:'parse',page,prop:'text',redirects:1,format:'json'},
@@ -79,8 +79,9 @@ export async function webHistory(topic:Topic,key:string,related:(page:string,htm
     if(genre) facts.push(...await related(data.parse.title??page,html,!facts.some(f=>f.fact.startsWith('Orígenes'))).catch(()=>[]));
     return facts;
   } catch(error) {
+    console.warn('[history] Wikipedia',topic.type,(error as Error).message);
     if(axios.isAxiosError(error) && error.response?.status===429)
-      next=Date.now()+1000*Math.max(60,Number(error.response.headers?.['retry-after'])||60);
+      queues.set(base,Date.now()+1000*Math.max(60,Number(error.response.headers?.['retry-after'])||60));
     return genre ? related(page,'').catch(()=>[]) : [];
   }
 }

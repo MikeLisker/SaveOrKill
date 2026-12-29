@@ -2,10 +2,10 @@ import {createHash} from 'node:crypto';
 import type { Voter } from './highlight.js';
 import type { GameConfig, Room, Round } from './types.js';
 import { albumMilestones, artistProfile } from './deezer.js';
-import { topics, additionalFacts, type Fact } from './musicHistory.js';
+import { topics, additionalFacts, editionFact, type Fact } from './musicHistory.js';
 
 type Result = Partial<Fact> & {images?: string[]};
-type Story = { covers:string[][]; photos:string[]; facts:{pool:Fact[];pick?:Fact;turn:number}[]; result?:Result };
+type Story = { covers:string[][]; photos:string[]; facts:{pool:Fact[];pick?:Fact;turn:number;priority:number}[]; attempts:number[]; winner?:number; notify?:()=>void; result?:Result };
 const stories = new WeakMap<Room, Story>();
 // Solo se guardan huellas de los hitos mostrados, nunca un catálogo de respuestas.
 const recent=new Map<string,number>();
@@ -24,28 +24,63 @@ function choose(pool:Fact[]):Fact|undefined {
 }
 export function clearStory(room: Room) { stories.delete(room); }
 
-export async function prepareStory(room: Room, config: GameConfig) {
-  const data:Story={covers:[[],[]],photos:[],facts:[]};
+function remember(selected:Fact) {
+  const key=fingerprint(selected);
+  recent.delete(key);
+  recent.set(key,++turn);
+  if(recent.size>500) recent.delete(recent.keys().next().value!);
+}
+
+// Si el resumen ya salió vacío, completar el mismo ganador una sola vez.
+function accept(room:Room,data:Story,i:number,pool:Fact[],priority:number) {
+  if(!pool.length || stories.get(room)!==data) return;
+  if(data.result && (data.result.fact || data.winner!==i)) return;
+  if((data.facts[i]?.priority??0)>=priority) return;
+  const pick=choose(pool);
+  if(!pick) return;
+  if(data.result) {
+    remember(pick);
+    Object.assign(data.result,pick);
+    data.notify?.();
+  } else data.facts[i]={pool,pick,turn,priority};
+}
+
+export async function prepareStory(room: Room, config: GameConfig, notify?:()=>void) {
+  const data:Story={covers:[[],[]],photos:[],facts:[],notify,attempts:[0,0]};
   stories.set(room,data);
   await Promise.all(topics(config).map(async (topic,i)=>{
     if(typeof topic.name!=='string'||!topic.name.trim()) return;
-    // Publicar cada fuente al estar lista. Una caída o demora de la otra
-    // no debe dejar sin dato al ganador ni modificar un resumen ya entregado.
-    const active = () => !data.result && stories.get(room) === data;
-    const save = (pool:Fact[]) => {
-      if(active() && pool.length) data.facts[i]={pool,pick:choose(pool),turn};
-    };
-    const primary=additionalFacts(topic).then(save);
+    const primary=additionalFacts(topic).then(pool=>accept(room,data,i,pool,3));
     const backup=async () => {
       if(topic.type!=='artist') return;
       const profile=await artistProfile(topic.name);
-      if(!active() || !profile) return;
+      if(stories.get(room)!==data || !profile) return;
       if(config.selectionType==='versus' && profile.image) data.photos[i]=profile.image;
-      if(!profile.id || data.facts[i]) return;
-      const albums=await albumMilestones(profile.id,topic.name);
-      if(!data.facts[i]) save(albums);
+      if(!profile.id || data.facts[i]?.priority===3 || data.result?.fact) return;
+      accept(room,data,i,await albumMilestones(profile.id,topic.name),2);
     };
     await Promise.allSettled([primary,backup()]);
+    if(!data.facts[i] && !data.result) console.warn('[history] Sin hito principal',topic.type,i);
+  }));
+}
+
+// Conservar el orden de los rivales aunque se mezclen las portadas en pantalla.
+export async function prepareEditions(room:Room,round:Round,order?:[string,string]) {
+  const data=stories.get(room);
+  const config=room.gameConfig;
+  if(!data || !config || (config.selectionType==='versus' && !order)) return;
+  await Promise.all(topics(config).map(async(topic,i)=>{
+    if(data.facts[i] || data.attempts[i]>=3) return;
+    const songs=order?round.songs.filter(song=>song.id===order[i]):round.songs;
+    for(const song of songs){
+      if(stories.get(room)!==data || data.facts[i] || data.attempts[i]>=3 || data.result?.fact) break;
+      data.attempts[i]++;
+      try {
+        accept(room,data,i,await editionFact(topic,song),1);
+      } catch(error) {
+        console.warn('[history] Error de edición',topic.type,(error as Error).message);
+      }
+    }
   }));
 }
 
@@ -69,12 +104,9 @@ export function story(room:Room,a:number,b:number):Result {
   // Otra sala puede haber mostrado el mismo hito mientras se jugaba.
   const selected=prepared && prepared.pick && (recent.get(fingerprint(prepared.pick))??0)>prepared.turn
     ? choose(prepared.pool):prepared?.pick;
-  if(selected){
-    const key=fingerprint(selected);
-    recent.delete(key);
-    recent.set(key,++turn);
-    if(recent.size>500) recent.delete(recent.keys().next().value!);
-  }
+  if(selected) remember(selected);
+  else console.warn("[history] Esperando hito",room.gameConfig?.selectionType,side);
+  data.winner=side;
   data.facts=[];
   const images=data.photos[side]?[data.photos[side]]:data.covers[side];
   return data.result={...selected,...(duel?{images}:{})};

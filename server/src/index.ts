@@ -1,9 +1,9 @@
 // Carga server/.env antes que nada: sin esto, SPOTIFY_CLIENT_ID/SECRET
 // nunca llegaban a process.env aunque el archivo existiera.
 import 'dotenv/config';
-import { prepareStory } from './summary.js';
+import { prepareStory, prepareEditions } from './summary.js';
 import { randomUUID } from 'node:crypto';
-import { gameStats, recordTime, restoreVoter, countRound, finishHighlight, highlights, resetHighlight } from './highlight.js';
+import { versusOrder, gameStats, recordTime, restoreVoter, countRound, finishHighlight, highlights, resetHighlight } from './highlight.js';
 import express from 'express';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
@@ -235,6 +235,7 @@ function sendRound(room: Room, round: Round, event: 'game-started' | 'new-round'
   const offset = round.roundNumber - 1;
   gameManager.clearWaitingPlayers(room.id);
   preloadSpotifyLinks(round.songs);
+  void prepareEditions(room,round,versusOrder.get(round));
   // Primera ronda manual. Las siguientes arrancan en el mismo mensaje.
   if (offset > 0) previewStart.set(round, Date.now());
   io.to(room.id).emit(event, {
@@ -383,7 +384,11 @@ io.on('connection', (socket) => {
     const room = hosted(roomId);
     if (!room || room.isGameStarted || advancing.has(room)) return;
     resetHighlight(room);
-    void prepareStory(room, config);
+    void prepareStory(room, config, () => {
+      if (highlights.has(room) && gameManager.getRoom(roomId) === room) {
+        io.to(roomId).emit('game-finished', highlights.get(room), gameStats(room));
+      }
+    });
     advancing.add(room);
     try {
       io.to(roomId).emit('game-loading', { loadedYears: 0, totalYears: 1 });
