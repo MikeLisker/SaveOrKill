@@ -3,7 +3,7 @@ import type { Room, Round, Song } from './types.js';
 type Highlight = Pick<Song, 'name' | 'artist' | 'albumArt'> & { votes: number };
 
 const tallies = new WeakMap<Room, Map<string, Highlight>>();
-export type Voter = { id: string; name: string; avatar?: number; elapsed: number; rounds: number; best: number; picks: Map<Round,string> };
+export type Voter = { id: string; name: string; avatar?: number; elapsed: number; rounds: number; best: number; fastest?: Pick<Song,'name'|'artist'|'albumArt'>; picks: Map<Round,string> };
 const voters = new WeakMap<Room, Map<string,Voter>>();
 const voted = new WeakMap<Round, Set<Voter>>();
 const scores = new WeakMap<Room, [number, number]>();
@@ -30,12 +30,18 @@ export function recordTime(room: Room, id: string, elapsed: number) {
   if (!round || !player || elapsed < 0) return;
   const list = voters.get(room) ?? new Map<string,Voter>();
   voters.set(room,list);
-  const voter = list.get(id) ?? {id, name: player.name, avatar: player.avatar, elapsed: 0, rounds: 0, best: Infinity, picks: new Map<Round,string>()};
+  const voter: Voter = list.get(id) ?? {id, name: player.name, avatar: player.avatar, elapsed: 0, rounds: 0, best: Infinity, picks: new Map<Round,string>()};
   const seen = voted.get(round) ?? new Set<Voter>();
   if (seen.has(voter)) return;
   seen.add(voter);
   voted.set(round,seen);
-  voter.best = Math.min(voter.best, elapsed);
+  if (elapsed < voter.best) {
+    // El tiempo corresponde al primer voto aceptado, incluso si cambia después.
+    const choice = round.votes.find(v => v.playerId === id);
+    const song = round.songs.find(s => s.id === choice?.songId);
+    voter.fastest = song && { name: song.name, artist: song.artist, albumArt: song.albumArt };
+    voter.best = elapsed;
+  }
   voter.elapsed += elapsed;
   voter.rounds++;
   list.set(id,voter);
@@ -44,7 +50,9 @@ export function recordTime(room: Room, id: string, elapsed: number) {
 import { podium, story, clearStory, trackDuel } from './summary.js';
 
 export function gameStats(room: Room) {
-  const ranked = Array.from(voters.get(room)?.values() ?? [], v => ({
+  const list = Array.from(voters.get(room)?.values() ?? []);
+  const solo = list.length === 1 && room.players?.every(p => p.id === list[0].id) ? list[0] : undefined;
+  const ranked = list.map(v => ({
     name: v.name, ...(v.avatar != null ? {avatar:v.avatar} : {}), ms: Math.round(v.elapsed / v.rounds), rounds: v.rounds
   })).sort((a,b) => a.ms - b.ms);
   const config = room.gameConfig;
@@ -53,7 +61,8 @@ export function gameStats(room: Room) {
   const firstWins = config?.mode === 'eliminate' ? a < b : a > b;
   return {
     ranked,
-    ...podium(Array.from(voters.get(room)?.values() ?? []), room),
+    ...podium(list, room),
+    ...(solo?.fastest ? {fastest: {...solo.fastest, ms: solo.best}} : {}),
     ...story(room, a, b),
     unranked: (room.players ?? []).filter(p => !voters.get(room)?.has(p.id))
       .map(({ name, avatar }) => ({ name, avatar })),

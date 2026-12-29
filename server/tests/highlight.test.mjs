@@ -84,3 +84,30 @@ test('A returning player keeps their time with the updated avatar and name', () 
   assert.deepEqual(stats.ranked,[{name:'Luna',avatar:6,ms:1200,rounds:1}]);
   assert.deepEqual(stats.unranked,[{name:'Mar',avatar:4}]);
 });
+
+test('En solitario la canción y el tiempo corresponden al mismo primer voto, incluso tras volver',()=>{
+  const room={players:[{id:0,name:'Sol'}],currentRound:round('a')};
+  recordTime(room,0,1350);
+  countRound(room);
+  room.currentRound=round('c');
+  recordTime(room,0,410);
+  room.currentRound.votes[0].songId='b';
+  recordTime(room,0,920);
+  countRound(room);
+  room.players[0].id='new';
+  restoreVoter(room,0,'new');
+  const first=gameStats(room).fastest;
+  assert.equal(first.name,'c');
+  assert.equal(first.ms,410);
+  room.currentRound=round();
+  countRound(room);
+  assert.deepEqual(gameStats(room).fastest,first);
+  resetHighlight(room);
+  assert.equal(gameStats(room).fastest,undefined);
+});
+test('Una sala con varios participantes conserva el resumen colectivo aunque vote uno solo',()=>{
+  const room={players:[{id:0,name:'Sol'},{id:1,name:'Luz'}],currentRound:round('a')};
+  recordTime(room,0,450);
+  assert.equal(gameStats(room).fastest,undefined);
+  assert.equal(finishHighlight(room).name,'a');
+});

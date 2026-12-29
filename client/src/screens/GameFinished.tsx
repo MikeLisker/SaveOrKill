@@ -4,6 +4,7 @@ import type { GameMode, Round } from '../types';
 
 export type Highlight = { name: string; artist: string; albumArt: string; votes: number };
 export type GameStats = {
+  fastest?: Omit<Highlight,'votes'> & {ms:number};
   fact?: string;
   source?: string;
   images?: string[];
@@ -15,7 +16,7 @@ export type GameStats = {
   duel: { type: 'artist' | 'genre' | 'decade' | 'year'; options: string[]; votes: number[]; winner: string | null } | null;
 };
 
-function VoteTimes({ ranked, unranked = [], awards, best, affinity }: GameStats) {
+function VoteTimes({ fastest, duel, ranked, unranked = [], awards, best, affinity }: GameStats) {
   const fast = ranked[0]?.ms;
   const slow = ranked[ranked.length - 1]?.ms;
   const rows = [...ranked, ...unranked.map(player => ({...player, ms:null, rounds:0}))];
@@ -36,6 +37,10 @@ function VoteTimes({ ranked, unranked = [], awards, best, affinity }: GameStats)
     <section className="time-board card">
       <h2>{rows.length === 1 ? 'Tu partida' : rows.length === 2 ? 'Afinidad musical' : 'Tiempo medio de voto'}</h2>
       {rows.length === 2 && <div>{affinity ? 'Coincidieron en ' + affinity.same + ' de ' + affinity.shared + (affinity.shared === 1 ? ' ronda' : ' rondas') : 'Sin rondas votadas en común'}</div>}
+      {duel && fastest && rows.length === 1 && <div className="duel-fastest">
+        <img src={fastest.albumArt} alt="" />
+        <div><b>Tu voto más rápido</b><strong>{fastest.name}</strong><small>{fastest.artist} · {(fastest.ms/1000).toFixed(2).replace('.', ',')} s</small></div>
+      </div>}
       {best != null && <div>Tu voto más rápido · {(best/1000).toFixed(2).replace('.', ',')} s</div>}
       {rows.length <= 2 && <small>Tiempo medio de voto</small>}
       <ol>
@@ -74,11 +79,25 @@ export default function GameFinished({ stats, highlight, isHost, round, mode, pl
   const labels = {artist:'Artista', genre:'Género', year:'Año', decade:'Década'};
   const winner = duel?.winner;
   const images = stats?.images ?? [];
-  const covers = highlight?.albumArt ? [{id:"highlight", albumArt:highlight.albumArt}] : round?.songs.filter(song => song.albumArt).slice(0, 2);
+  const solo = participants === 1;
+  const speedy = solo ? stats?.fastest : undefined;
+  const featured = solo ? speedy : highlight;
+  const seconds = speedy ? (speedy.ms / 1000).toFixed(2).replace('.', ',') : '';
+  const quickLabel = mode === 'eliminate' ? 'Tu eliminación más rápida' : '¿Tu favorita?';
+  const quickTime = (mode === 'eliminate' ? 'La eliminaste en ' : 'La salvaste en ') + seconds + ' s';
+  const fact = stats?.fact && <div className="finale-fact">
+      <strong>¿Sabías que…?</strong>
+      {stats.fact}
+      {stats.source && <a href={stats.source} target="_blank" rel="noopener noreferrer">
+        Fuente · {new URL(stats.source).hostname.replace(/^www\./, '')}
+      </a>}
+    </div>;
+  const total = duel?.votes.reduce((sum,n)=>sum+n,0) ?? 0;
+  const covers = featured?.albumArt ? [{id:"highlight", albumArt:featured.albumArt}] : round?.songs.filter(song => song.albumArt).slice(0, 2);
   return (
     <section className="screen-container finale" data-mode={mode}>
       <h1 className={winner ? "winner-title" : undefined}>{duel ? (winner ? labels[duel.type] + (duel.type === 'decade' ? ' ganadora' : ' ganador') : 'Empate en Versus') : '¡Juego terminado!'}</h1>
-      <div className="finale-grid">
+      <div className="finale-grid" data-duel={!!duel}>
         <div className="record-summary">
           {duel ? (
             <div className="winner-panel">
@@ -88,33 +107,35 @@ export default function GameFinished({ stats, highlight, isHost, round, mode, pl
                   <img key={i} src={src} alt="" onError={e=>{e.currentTarget.hidden=true;}} />)}
                 <span>{winner ?? 'VS'}</span>
               </div>
-              <div className="duel-summary">
-                <div className="duel-score">{duel.options.map((option,i)=>
-                  <div key={i} data-win={option===winner}><b>{duel.votes[i]}</b>{option}</div>)}</div>
+              <div className="duel-details">
+                <div className="duel-summary">
+                  <h2 className="duel-heading">Resultado del duelo</h2>
+                  <div className="duel-score">{duel.options.map((option,i)=>
+                    <div key={i} data-win={option===winner}><b>{duel.votes[i]}</b>{option}</div>)}</div>
+                  {total > 0 && <div className="duel-meter" aria-hidden="true">
+                    {duel.votes.map((n,i)=><i key={i} data-win={duel.options[i]===winner} style={{flexGrow:n}} />)}
+                  </div>}
+                </div>
+                {fact}
               </div>
             </div>
           ) : (
-          <div className="finale-art" data-featured={!!highlight?.albumArt} aria-hidden="true">
+          <div className="finale-art" data-featured={!!featured?.albumArt} aria-hidden="true">
             {covers?.map(song => <img key={song.id} src={song.albumArt} alt="" onError={e => { e.currentTarget.hidden = true; }} />)}
             <div className="finale-vinyl"><Mark strokeWidth={3.5} /></div>
           </div>
           )}
-          {!duel && highlight && (
+          {!duel && featured && (
             <div className="finale-song">
-              <span>La más votada · {highlight.votes} {highlight.votes === 1 ? 'voto' : 'votos'}</span>
-              <strong>{highlight.name}</strong>
-              {highlight.artist}
+              <span>{speedy ? quickLabel : <>La más votada · {highlight?.votes} {highlight?.votes === 1 ? 'voto' : 'votos'}</>}</span>
+              <strong>{featured.name}</strong>
+              {featured.artist}
+              {speedy && <small>{quickTime}</small>}
             </div>
           )}
-          {stats?.fact && <div className="finale-fact">
-            <strong>¿Sabías que…?</strong>
-            {stats.fact}
-            {stats.source && <a href={stats.source} target="_blank" rel="noopener noreferrer">
-              Fuente · {new URL(stats.source).hostname.replace(/^www\./, '')}
-            </a>}
-          </div>}
+          {!duel && fact}
         </div>
-        {stats && <VoteTimes {...stats} />}
+        {stats && <VoteTimes {...stats} best={speedy ? undefined : stats.best} />}
       </div>
       <div className="finale-content">
         <div className="finale-stats">

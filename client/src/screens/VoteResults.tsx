@@ -1,5 +1,6 @@
 import HostWait from '../components/HostWait';
-import { useEffect, useRef } from 'react';
+import {Check,X} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import SpotifyButton from '../components/SpotifyButton';
 import type { Round, Player, Vote, GameMode } from '../types';
@@ -17,6 +18,45 @@ interface VoteResultsProps {
 }
 
 export default function VoteResults({ mode, round, votes, players, isHost, totalRounds, onNextRound, onEndGame }: VoteResultsProps) {
+  const [revealing,setRevealing]=useState(votes.length>0);
+  const stage=useRef<HTMLElement>(null);
+  useEffect(()=>{
+    const panel=stage.current;
+    if(!revealing || !panel) return;
+    const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const survivors=Array.from(panel.querySelectorAll<HTMLElement>('[data-saved="true"]'));
+    const eliminated=panel.querySelectorAll<HTMLElement>('[data-saved="false"]');
+    const regroup=survivors.length>0 && eliminated.length>0;
+
+    // Medir antes y después de retirar las eliminadas. Flex centra las filas
+    // restantes, incluso si cambia el número de columnas en vertical.
+    const center=window.setTimeout(()=>{
+      if(!regroup) return;
+      const moving=[panel.querySelector('h1')!, ...survivors];
+      const start=moving.map(el=>el.getBoundingClientRect());
+      panel.classList.add('regrouped');
+      if(reduced) return;
+      const end=moving.map(el=>el.getBoundingClientRect());
+      moving.forEach((el,i)=>{
+        const dx=start[i].left-end[i].left;
+        const dy=start[i].top-end[i].top;
+        const scale=start[i].width/end[i].width;
+        el.animate?.([
+          {transformOrigin:'top left',transform:'translate('+dx+'px,'+dy+'px) scale('+scale+')'},
+          {transformOrigin:'top left',transform:'none'}
+        ],{duration:490,easing:'cubic-bezier(.22,.8,.25,1)'});
+      });
+    },1600);
+    const finish=window.setTimeout(()=>setRevealing(false),regroup?3300:2450);
+    return ()=>{
+      window.clearTimeout(center);
+      window.clearTimeout(finish);
+    };
+  },[revealing]);
+  const counts=new Map<string,number>();
+  for(const vote of votes) counts.set(vote.songId,(counts.get(vote.songId)??0)+1);
+  const maxVotes=Math.max(0,...counts.values());
+  const saved=(count:number)=>(count===maxVotes)===(mode==='save');
   const songsWithVotes = round.songs.map(song => ({
     song,
     voters: votes.filter(v => v.songId === song.id).map(({playerId,name,avatar}) => {
@@ -24,9 +64,9 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
       return {playerId, name: name ?? player?.name ?? 'Invitado', avatar: avatar ?? player?.avatar ?? 1};
     })
   })).filter(item => item.voters.length).sort((a,b) => b.voters.length - a.voters.length);
-  const maxVotes = songsWithVotes[0]?.voters.length ?? 0;
+
   const getSongColor = (count: number) =>
-    (count === maxVotes) === (mode === 'save') ? 'var(--color-save)' : 'var(--color-eliminate)';
+    saved(count) ? 'var(--color-save)' : 'var(--color-eliminate)';
 
   // Barras de voto: arrancan en 0 y se llenan hasta su % real al revelar los
   // resultados, en cascada de la más votada a la menos (más claro que un
@@ -34,6 +74,8 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
   const barRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   useEffect(() => {
+    if (revealing) return;
+    const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const tweens = songsWithVotes.map((item, index) => {
       const el = barRefs.current[item.song.id];
       if (!el) return null;
@@ -41,12 +83,31 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
       return gsap.fromTo(
         el,
         { width: '0%' },
-        { width: `${pct}%`, duration: 0.7, delay: index * 0.08, ease: 'power3.out' }
+        { width: `${pct}%`, duration: reduced ? 0 : 0.7, delay: reduced ? 0 : index * 0.08, ease: 'power3.out' }
       );
     });
     return () => tweens.forEach((t) => t?.kill());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [round.roundNumber]);
+  }, [round.roundNumber, revealing]);
+
+  if(revealing && maxVotes>0) {
+    const tied=Array.from(counts.values()).filter(n=>n===maxVotes).length>1;
+    return <section ref={stage} className="round-reveal" data-all-out={!round.songs.some(song=>saved(counts.get(song.id)??0))} role="status">
+      <h1>{round.yearLabel ? 'Año '+round.yearLabel : 'Ronda '+round.roundNumber}{tied && ' · Empate'}</h1>
+      <div className="reveal-covers" data-count={round.songs.length} style={{'--songs':round.songs.length} as React.CSSProperties}>
+        {round.songs.map(song=>{
+          const keep=saved(counts.get(song.id)??0);
+          const Icon=keep?Check:X;
+          return <div className="reveal-song" key={song.id} data-saved={keep}>
+            <div className="reveal-art"><img src={song.albumArt} alt=""/><Icon strokeWidth={3}/></div>
+            <strong>{song.name}</strong>
+            <b>{keep?'Salvada':'Eliminada'}</b>
+          </div>;
+        })}
+      </div>
+    </section>;
+  }
+
 
   return (
     <>
