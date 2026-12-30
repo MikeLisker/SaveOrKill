@@ -21,7 +21,7 @@ test('salas, traspaso, espera y voto único por jugador', () => {
   assert.equal(game.submitVote(room.id,'a','3'),false);
   assert.ok(game.submitVote(room.id,'a','1'));
   assert.ok(game.submitVote(room.id,'a','2'));
-  assert.deepEqual(room.currentRound.votes,[{playerId:'a',songId:'2'}]);
+  assert.deepEqual(room.currentRound.votes,[{playerId:'a',songId:'2',name:'Uno',avatar:1}]);
   game.addWaitingPlayer(room.id,'2');
   assert.equal(game.submitVote(room.id,'2','1'),false);
   game.markPlayerDisconnected(room.id,'2');
@@ -39,6 +39,7 @@ async function play(settings, count) {
   for(let i=1;i<=count;i++){
     const round=await game.generateRound(room.id);
     assert.equal(round?.roundNumber,i);
+    if (settings.selectionType === 'year') assert.equal(round.yearLabel, String(settings.yearRange.start+i-1));
     assert.equal(round.songs.length,settings.songsPerRound ?? 3);
     rounds.push(round.songs);
   }
@@ -84,4 +85,39 @@ test('consultas simultáneas de artistas se agrupan',async()=>{
   const [a,b]=await Promise.all([deezer.searchArtists('Consulta'),deezer.searchArtists('Consulta')]);
   assert.deepEqual(a,b);
   assert.equal(calls.length-before,1);
+});
+
+test('Si solo queda un invitado en espera, puede dirigir la partida', () => {
+  const room = create();
+  game.joinRoom(room.id, 'Dos', 'b', 2);
+  room.isGameStarted = true;
+  room.currentRound = { roundNumber:1, songs:[{id:'1'}], votes:[] };
+  game.addWaitingPlayer(room.id, 'b');
+  assert.equal(game.submitVote(room.id, 'b', '1'), false);
+  game.markPlayerDisconnected(room.id, 'a');
+  assert.equal(room.players[0].isHost, true);
+  assert.equal(room.waitingPlayers.size, 0);
+  assert.equal(game.submitVote(room.id, 'b', '1'), true);
+  game.removePlayer(room.id, 'b');
+});
+
+test('Rock solo consulta tops, conserva los 40 artistas y soporta 20 rondas de 6', async () => {
+  const start = calls.length;
+  const songs = await deezer.searchByGenre('Rock');
+  const paths = calls.slice(start);
+  assert.ok(paths.some(path => path.endsWith('/top')));
+  assert.ok(!paths.some(path => path.includes('/album')));
+  assert.equal(new Set(songs.map(s => s.artist)).size, 40);
+  assert.ok(songs.every(s => s.genrePosition >= 1 && s.genrePosition <= 20));
+  const rounds = await play({selectionType:'genre',genre:'rock',totalRounds:20,songsPerRound:6},20);
+  assert.equal(new Set(rounds.flat().map(s => s.id)).size,120);
+  for (const round of rounds) assert.equal(new Set(round.map(s => s.artist)).size,6);
+});
+
+test('Género prioriza éxitos y permite llegar al puesto 20', () => {
+  const top = Array.from({length:20}, (_,i) => ({genrePosition:i+1}));
+  const counts = Array(20).fill(0);
+  for (let i=0;i<55;i++) counts[game.pickGenreSong(top,(i+0.5)/55).genrePosition-1]++;
+  assert.deepEqual(counts,[6,6,6,6,6,3,3,3,3,3,1,1,1,1,1,1,1,1,1,1]);
+  assert.equal(game.pickGenreSong([top[19]],0.25).genrePosition,20);
 });

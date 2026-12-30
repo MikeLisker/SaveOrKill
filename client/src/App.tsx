@@ -64,12 +64,32 @@ function App() {
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const [votes, setVotes] = useState<Vote[]>([]);
   const [loadingProgress, setLoadingProgress] = useState<{ loaded: number; total: number } | null>(null);
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+  useEffect(() => {
+    const version = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.src.match(/index-([\w-]+)\.js/)?.[1];
+    if (!version) return;
+    const check = () => {
+      if (socket.connected && !document.hidden) socket.emit('check-client-version', version);
+    };
+    const notify = () => setUpdateAvailable(true);
+    socket.on('client-update', notify);
+    socket.on('connect', check);
+    document.addEventListener('visibilitychange', check);
+    check();
+    return () => {
+      socket.off('client-update', notify);
+      socket.off('connect', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, []);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [isConnected, setIsConnected] = useState(socket.connected);
+  const [myId, setMyId] = useState(socket.id);
   const membership = useRef<{ roomId:string; playerId:string; playerName:string; playerAvatar:number } | null>(null);
   const rememberPlayer = (state: Room) => {
     const me = state.players.find(p => p.id === socket.id);
+    if (me) setMyId(me.id);
     if (me) membership.current = {roomId:state.id, playerId:me.id, playerName:me.name, playerAvatar:me.avatar};
   };
 
@@ -299,7 +319,19 @@ function App() {
     socket.on('room-created', enterLobby);
     socket.on('room-joined', enterLobby);
     socket.on('player-joined', setRoom);
-    const updatePlayers = ({ room }: { room: Room }) => setRoom(room);
+    socket.on('avatar-changed', ({ roomId, playerId, avatar }: { roomId: string; playerId: string; avatar: number }) => {
+      const me = membership.current;
+      if (me?.roomId === roomId && me.playerId === playerId) me.playerAvatar = avatar;
+      setRoom(prev => prev?.id === roomId ? {
+        ...prev, players: prev.players.map(p => p.id === playerId ? { ...p, avatar } : p)
+      } : prev);
+    });
+    const updatePlayers = ({ room }: { room: Room }) => {
+      setRoom(room);
+      if (screenRef.current === 'waiting-for-round' && room.players.some(p => p.id === socket.id && p.isHost)) {
+        socket.emit('sync-round', {roomId:room.id});
+      }
+    };
     socket.on('player-left', updatePlayers);
     socket.on('host-transferred', updatePlayers);
     socket.on('player-disconnected', updatePlayers);
@@ -442,6 +474,7 @@ function App() {
       socket.off('room-created');
       socket.off('room-joined');
       socket.off('player-joined');
+      socket.off('avatar-changed');
       socket.off('player-left');
       socket.off('host-transferred');
       socket.off('player-disconnected');
@@ -523,6 +556,7 @@ function App() {
 
       case 'lobby':
         return <Lobby
+          myId={myId}
           room={room!}
           isHost={isHost}
           onStartGame={() => navigateTo('game-mode-select')}
@@ -537,7 +571,7 @@ function App() {
         />;
 
       case 'music-setup-select':
-        return <MusicSetupSelect
+        return <MusicSetupSelect mode={gameConfig.mode!}
           onSelectType={(type, songsPerRound, totalRounds, yearRange, decadeRange) => {
             const config = { 
               ...gameConfig, 
@@ -650,7 +684,7 @@ function App() {
         />;
 
       case 'waiting-for-round':
-        return <WaitingForRound
+        return <WaitingForRound year={currentRound?.yearLabel}
           roundNumber={currentRound?.roundNumber || 1}
           totalRounds={totalRounds}
         />;
@@ -671,6 +705,7 @@ function App() {
           <RoundHeading mode={gameConfig.mode!} />
         )}
       </Header>
+      {room && <div className="room-corner">Sala <strong>{room.id}</strong></div>}
       <div className="container" data-screen={currentScreen} key={currentScreen}>
         {/* Aviso permanente si no hay servidor: antes esto fallaba en silencio */}
         {!isConnected && (
@@ -680,6 +715,14 @@ function App() {
           </div>
         )}
 
+        {updateAvailable && isConnected && ['home','enter-name','lobby','game-finished'].includes(currentScreen) && (
+          <button type="button" className="btn btn--primary" onClick={() => {
+            const url = new URL(location.href);
+            if (room) url.searchParams.set('room', room.id);
+            url.searchParams.set('v', String(Date.now()));
+            location.replace(url.href);
+          }}>Nueva versión · Actualizar</button>
+        )}
         {renderScreen()}
 
         {showLeaveConfirm && (

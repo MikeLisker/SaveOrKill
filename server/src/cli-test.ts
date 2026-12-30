@@ -1,4 +1,4 @@
-import * as deezer from './deezer';
+import * as deezer from './deezer.js';
 
 interface TestConfig {
   mode: 'genre' | 'artist' | 'year';

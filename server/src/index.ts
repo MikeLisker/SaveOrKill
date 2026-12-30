@@ -1,8 +1,9 @@
 // Carga server/.env antes que nada: sin esto, SPOTIFY_CLIENT_ID/SECRET
 // nunca llegaban a process.env aunque el archivo existiera.
 import 'dotenv/config';
+import { prepareStory, prepareEditions } from './summary.js';
 import { randomUUID } from 'node:crypto';
-import { gameStats, recordTime, restoreVoter, countRound, finishHighlight, highlights, resetHighlight } from './highlight.js';
+import { versusOrder, gameStats, recordTime, restoreVoter, countRound, finishHighlight, highlights, resetHighlight } from './highlight.js';
 import express from 'express';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
@@ -110,7 +111,11 @@ const io = new Server(httpServer, {
 
 app.use(cors(corsOptions));
 app.use(express.json());
-app.use(express.static(clientBuildPath));
+app.use(express.static(clientBuildPath, {
+  setHeaders(res, file) {
+    if (file.endsWith('index.html')) res.setHeader('Cache-Control', 'no-store');
+  }
+}));
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok' });
@@ -230,6 +235,7 @@ function sendRound(room: Room, round: Round, event: 'game-started' | 'new-round'
   const offset = round.roundNumber - 1;
   gameManager.clearWaitingPlayers(room.id);
   preloadSpotifyLinks(round.songs);
+  void prepareEditions(room,round,versusOrder.get(round));
   // Primera ronda manual. Las siguientes arrancan en el mismo mensaje.
   if (offset > 0) previewStart.set(round, Date.now());
   io.to(room.id).emit(event, {
@@ -269,6 +275,15 @@ io.on('connection', (socket) => {
     const room = gameManager.getRoom(roomId);
     return room?.players.some(p => p.id === socket.id && p.isHost) ? room : undefined;
   }
+  // El HTML puede cambiar aunque el proceso del servidor siga activo.
+  socket.on('check-client-version', async (version: string) => {
+    if (typeof version !== 'string' || !version) return;
+    try {
+      const html = await fs.promises.readFile(path.join(clientBuildPath,'index.html'),'utf8');
+      const latest = html.match(/src="[^"]*\/index-([\w-]+)\.js"/)?.[1];
+      if (latest && version !== latest) socket.emit('client-update', latest);
+    } catch { /* En desarrollo Vite sirve el HTML por separado. */ }
+  });
   console.log('User connected:', socket.id);
 
   socket.on('create-room', ({ playerName, playerAvatar }) => {
@@ -280,7 +295,7 @@ io.on('connection', (socket) => {
   });
 
   type Join = {roomId: string; playerName: string; playerAvatar: number; playerId?: string; key?: string};
-  function join({roomId, playerName, playerAvatar, key}: Join) {
+  function join({roomId, playerName, playerAvatar, key, playerId}: Join) {
     const room = gameManager.getRoom(roomId);
     if (!room) {
       socket.emit('error', {message: 'La sala no fue encontrada'});
@@ -289,8 +304,10 @@ io.on('connection', (socket) => {
     if (typeof playerName !== 'string' || !playerName.trim()) return socket.emit('error', {message:'Escribe tu nombre.'});
     const keys = seats.get(room);
     const knownId = key && Array.from(keys ?? []).find(([,value]) => value === key)?.[0];
-    const sameName = (name: string) => name.trim().toLowerCase() === playerName.trim().toLowerCase();
-    const active = room.players.find(p => p.id === socket.id || (p.id === knownId && sameName(p.name)));
+    // Una pestaña duplicada puede copiar sessionStorage. Solo una reconexión
+    // automática con el id y la clave correctos puede relevar un socket vivo.
+    const active = room.players.find(p => p.id === socket.id ||
+      (p.id === knownId && (playerId === knownId || !io.sockets.sockets.has(p.id))));
     if (active && !room.isGameStarted) {
       const previous = active.id;
       if (previous !== socket.id) io.sockets.sockets.get(previous)?.leave(roomId);
@@ -303,30 +320,40 @@ io.on('connection', (socket) => {
     }
     if (room.isGameStarted) {
       const absent = room.disconnectedPlayers;
-      const matches = Array.from(absent ?? []).filter(([,p]) => sameName(p.name));
-      const previous = active?.id ?? matches.find(([id]) => id === knownId)?.[0]
-        ?? (matches.length === 1 ? matches[0][0] : undefined);
-      const returning = active ?? (previous && absent?.get(previous));
-      if (!previous || !returning) {
-        socket.emit('error', {message: matches.length > 1
-          ? 'Hay varios jugadores con ese nombre. Vuelve desde tu pestaña original.'
-          : 'La partida está en curso. Para volver, usa el mismo nombre con el que entraste.'});
+      const previous = active?.id ?? (knownId && absent?.has(knownId) ? knownId : undefined);
+      if (!active && room.players.length >= gameManager.MAX_PLAYERS) {
+        socket.emit('error', {message: 'La sala está llena. El máximo es de ' + gameManager.MAX_PLAYERS + ' jugadores.'});
         return;
       }
+      // Conserva los asientos desconectados mientras quede capacidad.
+      if (!previous && absent && room.players.length + absent.size >= gameManager.MAX_PLAYERS) {
+        const oldest = absent.keys().next().value;
+        if (oldest) {
+          absent.delete(oldest);
+          keys?.delete(oldest);
+        }
+      }
+      const name = playerName.trim();
       if (active) {
-        if (previous !== socket.id) io.sockets.sockets.get(previous)?.leave(roomId);
+        if (active.id !== socket.id) io.sockets.sockets.get(active.id)?.leave(roomId);
         active.id = socket.id;
+        active.name = name;
+        active.avatar = playerAvatar;
       } else {
-        absent?.delete(previous);
-        room.players.push({id:socket.id, name:returning.name, avatar:returning.avatar,
+        if (previous) absent?.delete(previous);
+        room.players.push({id:socket.id, name, avatar:playerAvatar,
           isHost: !room.players.some(p => p.isHost)});
       }
       const isHost = room.players.some(p => p.id === socket.id && p.isHost);
       assignSeat(room, previous);
-      restoreVoter(room, previous, socket.id);
+      if (previous) {
+        restoreVoter(room, previous, socket.id);
+        room.waitingPlayers?.delete(previous);
+      }
       socket.join(roomId);
       const round = room.currentRound;
-      if (round) {
+      if (round && !isHost && !highlights.has(room)) gameManager.addWaitingPlayer(roomId, socket.id);
+      if (round && previous) {
         for (const vote of round.votes) if (vote.playerId === previous) vote.playerId = socket.id;
       }
       const state = serializeRoom(room);
@@ -334,7 +361,8 @@ io.on('connection', (socket) => {
         ...state, clock: round && roundClock(round), gameEnded: highlights.has(room), highlight: highlights.get(room), stats: highlights.has(room) ? gameStats(room) : undefined,
         results: !!round && finished.has(round), host: isHost
       });
-      socket.to(roomId).emit('player-reconnected', {room:state, message:playerName + ' se ha reconectado'});
+      if (previous) socket.to(roomId).emit('player-reconnected', {room:state, message:name + ' se ha reconectado'});
+      else socket.to(roomId).emit('player-joined', state);
       return;
     }
     // Partida no activa: unirse normalmente
@@ -356,6 +384,11 @@ io.on('connection', (socket) => {
     const room = hosted(roomId);
     if (!room || room.isGameStarted || advancing.has(room)) return;
     resetHighlight(room);
+    void prepareStory(room, config, () => {
+      if (highlights.has(room) && gameManager.getRoom(roomId) === room) {
+        io.to(roomId).emit('game-finished', highlights.get(room), gameStats(room));
+      }
+    });
     advancing.add(room);
     try {
       io.to(roomId).emit('game-loading', { loadedYears: 0, totalYears: 1 });
@@ -546,10 +579,21 @@ io.on('connection', (socket) => {
     }
   });
 
+  socket.on('change-avatar', ({ roomId, avatar } = {}) => {
+    if (!Number.isInteger(avatar) || avatar < 1 || avatar > 16) return;
+    const room = gameManager.getRoom(roomId);
+    if (!room || room.isGameStarted || advancing.has(room)) return;
+    const player = room.players.find(p => p.id === socket.id);
+    if (!player || player.avatar === avatar) return;
+    player.avatar = avatar;
+    io.to(roomId).emit('avatar-changed', { roomId, playerId: socket.id, avatar });
+  });
+
   socket.on('transfer-host', ({ roomId, newHostId }) => {
     console.log(`Transferring host in room ${roomId} to player ${newHostId}`);
     
     if (!hosted(roomId)) return;
+    if (gameManager.getRoom(roomId)?.waitingPlayers?.has(newHostId)) return;
     const updatedRoom = gameManager.transferHost(roomId, newHostId);
     if (updatedRoom) {
       const newHostName = updatedRoom.players.find((p: any) => p.id === newHostId)?.name;

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Hourglass } from 'lucide-react';
 
 interface WaitingForRoundProps {
+  year?: string;
   roundNumber: number;
   totalRounds: number;
 }
@@ -11,7 +12,7 @@ interface WaitingForRoundProps {
  * instalado — se renderizaba completamente sin estilos. Reescrita con el
  * sistema de estilos real de la app.
  */
-export default function WaitingForRound({ roundNumber, totalRounds }: WaitingForRoundProps) {
+export default function WaitingForRound({ year, roundNumber, totalRounds }: WaitingForRoundProps) {
   const [dots, setDots] = useState('');
 
   useEffect(() => {
@@ -33,7 +34,7 @@ export default function WaitingForRound({ roundNumber, totalRounds }: WaitingFor
 
       <div className="card" style={{ alignItems: 'center', textAlign: 'center' }}>
         <div style={{ fontSize: 'clamp(1rem, 3vw, 1.25rem)', fontWeight: 600 }}>
-          Esperando a la siguiente ronda{dots}
+          {roundNumber >= totalRounds ? 'Esperando el resultado final' : 'Esperando a la siguiente ronda'}{dots}
         </div>
 
         <div style={{
@@ -47,11 +48,11 @@ export default function WaitingForRound({ roundNumber, totalRounds }: WaitingFor
           fontWeight: 700,
           fontSize: 'clamp(0.8rem, 2vw, 0.95rem)',
         }}>
-          Ronda {roundNumber} de {totalRounds}
+          {year ? 'Año ' + year : 'Ronda ' + roundNumber + ' de ' + totalRounds}
         </div>
 
         <p style={{ margin: 0, fontSize: 'clamp(0.78rem, 2vw, 0.9rem)' }}>
-          Los otros jugadores están votando. Entrarás automáticamente en la siguiente ronda.
+          {roundNumber >= totalRounds ? 'Esta es la última ronda. Verás el resumen cuando termine la partida.' : 'Entrarás automáticamente cuando el anfitrión inicie la próxima ronda.'}
         </p>
       </div>
 

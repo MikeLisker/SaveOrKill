@@ -1,7 +1,8 @@
+import HostWait from '../components/HostWait';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { socket } from '../socket';
 import SpotifyButton from '../components/SpotifyButton';
-import { Music, Loader, Play, Pause, Heart, Skull, Check } from 'lucide-react';
+import { Music, Play, Pause, Heart, Skull, Check } from 'lucide-react';
 import { registerAudioElement } from '../background/audioSource';
 import { setVisualMode } from '../background/visualState';
 import { CLIP_MS, playClip, playSequence, primeAudio, type Playback } from '../previewAudio';
@@ -32,7 +33,7 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
   const cleanup = useRef<(() => void) | undefined>();
   const replayTimer = useRef<number>();
   const sequence = useRef<ReturnType<typeof playSequence>>();
-  const [clip, setClip] = useState({ index:0, progress:0 });
+  const [clip, setClip] = useState({ index:0, remainingMs:CLIP_MS });
   const deadline = useRef<number | null>(null);
   deadline.current = clock.voting == null ? null : clock.voting + VOTING_SECONDS * 1000;
   const started = clock.preview !== null;
@@ -66,9 +67,9 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
   useEffect(() => {
     if (!started || !audioRef.current) return;
     const player = playSequence(audioRef.current, tracks.current, () => deadline.current,
-      (index, state, progress) => {
+      (index, state, remainingMs) => {
         setStatus(state);
-        setClip({index, progress});
+        setClip({index, remainingMs});
       });
     sequence.current = player;
     return () => {
@@ -122,8 +123,12 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
   return (
     <>
       <h2 className="round-number">
-        Ronda {round.roundNumber}/{totalRounds}
-        {period && <small>{period}</small>}
+        {selectionType === 'year' && (round.yearLabel || period)
+          ? (round.yearLabel ? 'Año ' + round.yearLabel : period)
+          : <>Ronda {round.roundNumber}/{totalRounds}{period && <small>{period}</small>}</>}
+        {showingPreview && song && (
+          <span className="preview-count">Canción {currentPreviewIndex + 1}/{round.songs.length}</span>
+        )}
       </h2>
       {previewsPlayed && !votingStarted && (
         <h2 className="repeat-title">Repite la canción que te perdiste</h2>
@@ -144,27 +149,40 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
               <Music size={20} /> Comenzar Previews
             </button>
           ) : (
-            <div style={{ fontSize: 'clamp(0.75rem, 2vw, 0.95rem)', opacity: 0.7, textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.8rem' }}>
-              <Loader size={20} color="var(--color-principal)" style={{ animation: 'spin 2s linear infinite', display: 'inline-flex' }} />
-              Esperando a que el host comience las previews...
-            </div>
+            <HostWait action="inicie las previews" />
           )}
         </div>
       )}
 
       {showingPreview && currentPreviewIndex >= 0 && currentPreviewIndex < round.songs.length && (
-        <section className="live-clip">
-          <img className="live-cover" src={song.albumArt} alt={`Carátula de ${song.name}`} width={380} height={380} />
+        <section className="live-clip" data-starting={currentPreviewIndex === 0 && status === 'loading'} data-entering={currentPreviewIndex === 0 && status === 'playing'} data-ending={
+          currentPreviewIndex === round.songs.length - 1 && status === 'playing' && clip.remainingMs <= 320
+        }>
+          {/* Conserva la portada anterior durante el fundido y prepara solo la siguiente. */}
+          <div className="live-cover">
+            {[currentPreviewIndex - 1, currentPreviewIndex, currentPreviewIndex + 1].map(index => {
+              const track = round.songs[index];
+              if (!track) return null;
+              const current = index === currentPreviewIndex;
+              return (
+                <img key={index} src={track.albumArt} decoding="async"
+                  className={current ? 'cover-current' : undefined}
+                  alt={current ? 'Carátula de ' + track.name : ''} />
+              );
+            })}
+          </div>
           <div className="live-info">
-            <h3>{song.name}</h3>
-            <p>{song.artist}</p>
+            <div key={currentPreviewIndex} className={currentPreviewIndex > 0 ? 'clip-enter' : undefined}>
+              <h3>{song.name}</h3>
+              <p>{song.artist}</p>
+            </div>
             <div role="status" className="clip-status">
               {status === 'blocked' || status === 'failed' ? (
                 <button type="button" className="btn btn--white" onClick={() => sequence.current?.resume()}>
                   <Play size={18} /> {status === 'blocked' ? 'Activar sonido' : 'Reintentar audio'}
                 </button>
               ) : status === 'loading' ? <span className="audio-loading">Cargando audio…</span> : (
-                <span className="now-playing">Reproduciendo<span aria-hidden="true">...</span></span>
+                <span className="now-playing" data-mode={gameMode}>Reproduciendo<span aria-hidden="true">...</span></span>
               )}
             </div>
             {clock.voting !== null && <small>Votación abierta · {timer} s</small>}
@@ -369,9 +387,7 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
                   VOTAR
                 </button>
               ) : (
-                <div style={{ fontSize: 'clamp(0.75rem, 2vw, 0.95rem)', opacity: 0.7 }}>
-                  Esperando a que el host inicie la votación...
-                </div>
+                <HostWait action="inicie la votación" />
               )}
             </div>
           )}

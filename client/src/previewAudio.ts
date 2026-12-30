@@ -1,4 +1,5 @@
-import { resumeAudioContext, syncShadowAnalysis } from './background/audioSource';
+import { isIOS, iosOutput } from './previewVolume';
+import { registerAudioElement, resumeAudioContext, syncShadowAnalysis } from './background/audioSource';
 import { setCurrentSong } from './background/visualState';
 import type { Song } from './types';
 
@@ -21,13 +22,51 @@ export function primeAudio(audio: HTMLAudioElement | null) {
     bytes.fill(128,44);
     silence = URL.createObjectURL(new Blob([bytes], {type:'audio/wav'}));
   }
+  const output = iosOutput(audio);
+  if (output) {
+    output.player.src = silence;
+    output.player.play().catch(() => {});
+  }
   audio.src = silence;
   audio.play().catch(() => { /* Se ofrecerá el botón de activación si hace falta. */ });
 }
 
-// La reproducción no controla la ronda. Un rechazo de play(), la suspensión
-// del navegador o una URL rota no pueden frenar el reloj.
-export function playClip(audio: HTMLAudioElement, song: Song, offset: number,
+export function playClip(native: HTMLAudioElement, song: Song, offset: number,
+  status: (state: Playback) => void, ended?: () => void) {
+  const output = iosOutput(native);
+  let player = output?.gain.context.state === 'running' ? output.player : native;
+  let stop: (() => void) | undefined;
+  let started = false;
+  const start = () => {
+    if (isIOS()) {
+      window.dispatchEvent(new CustomEvent('preview-native-volume', { detail: player === native }));
+      if (output) registerAudioElement(player);
+    }
+    stop = playMedia(player, song, offset, value => {
+      if (value === 'playing') started = true;
+      if (!started && player !== native && (value === 'failed' || value === 'blocked')) {
+        // El origen puede impedir Web Audio. Reintentar la misma canción.
+        queueMicrotask(() => {
+          if (!stop || started || player === native) return;
+          stop();
+          player = native;
+          start();
+        });
+      } else status(value);
+    }, ended);
+  };
+  start();
+  return Object.assign(() => {
+    stop?.();
+    stop = undefined;
+    if (isIOS()) window.dispatchEvent(new CustomEvent('preview-native-volume', { detail: false }));
+  }, {
+    elapsed: () => started ? Math.max(offset, player.currentTime * 1000) : offset,
+    paused: () => player.paused,
+  });
+}
+
+function playMedia(audio: HTMLAudioElement, song: Song, offset: number,
   status: (state:Playback) => void, ended?: () => void) {
   let disposed = false;
   let retry: number | undefined;
@@ -50,7 +89,7 @@ export function playClip(audio: HTMLAudioElement, song: Song, offset: number,
       status('blocked');
     }
   };
-  const onEnd = () => { if (!disposed) ended ? ended() : status('failed'); };
+  const onEnd = () => { if (!disposed && audio.ended) ended ? ended() : status('failed'); };
   const onError = () => { if (!disposed) status('failed'); };
   const attempt = (again: boolean) => {
     if (!url || disposed) return;
@@ -67,6 +106,7 @@ export function playClip(audio: HTMLAudioElement, song: Song, offset: number,
       resumeAudioContext();
       audio.src = url;
       audio.load();
+      audio.muted = audio.defaultMuted;
       const position = offset;
       if (position > 150) audio.currentTime = position / 1000;
       audio.play()?.catch(fail);
@@ -98,21 +138,25 @@ export function playSequence(
   audio: HTMLAudioElement,
   songs: Song[],
   voteDeadline: () => number | null,
-  notify: (index: number, state: Playback, progress: number) => void,
+  notify: (index: number, state: Playback, remainingMs: number) => void,
 ) {
+  // En escritorio una pestaña oculta sigue reproduciendo. iPadOS puede identificarse como Mac.
+  const mobile = isIOS() || /Android|Mobile/i.test(navigator.userAgent)
+    || (navigator.maxTouchPoints > 0 && window.matchMedia('(pointer: coarse) and (hover: none)').matches);
+  const suspended = () => mobile && document.hidden;
   let index = 0;
   let position = 0;
   let state: Playback = 'loading';
   let disposed = false;
-  let cancel: (() => void) | undefined;
+  let cancel: ReturnType<typeof playClip> | undefined;
   let limit = CLIP_MS;
   let lastProgress = 0;
   let failures = 0;
   let failedAt = 0;
   let active = false;
-  const report = () => notify(index, state, Math.min(1, position / limit));
+  const report = () => notify(index, state, Math.max(0, limit - position));
   const pause = () => {
-    if (active && state === 'playing') position = Math.max(position, audio.currentTime * 1000);
+    if (active && state === 'playing') position = Math.max(position, cancel?.elapsed() ?? position);
     active = false;
     cancel?.();
     cancel = undefined;
@@ -129,7 +173,7 @@ export function playSequence(
     start();
   };
   const start = (): void => {
-    if (disposed || document.hidden || index >= songs.length) return;
+    if (disposed || suspended() || index >= songs.length) return;
     pause();
     if (position >= limit) return next();
     active = true;
@@ -144,7 +188,7 @@ export function playSequence(
     }, next);
   };
   const tick = () => {
-    if (disposed || !active || document.hidden) return;
+    if (disposed || !active || suspended()) return;
     const now = Date.now();
     if (state === 'blocked') return;
     if (state === 'failed') {
@@ -160,7 +204,7 @@ export function playSequence(
       return;
     }
     if (state !== 'playing') return;
-    const current = audio.currentTime * 1000;
+    const current = cancel?.elapsed() ?? position;
     if (current > position) {
       lastProgress = now;
       position = current;
@@ -178,13 +222,15 @@ export function playSequence(
     else report();
   };
   const onVisibility = () => {
-    if (document.hidden) pause();
-    else if (!active || audio.paused || state === 'blocked') start();
+    if (suspended()) pause();
+    else if (document.hidden) return;
+    else if (!active || cancel?.paused() || state === 'blocked') start();
   };
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('pagehide', pause);
   window.addEventListener('pageshow', onVisibility);
   window.addEventListener('focus', onVisibility);
+  if (!mobile) audio.addEventListener('timeupdate', tick);
   const timer = window.setInterval(tick, 100);
   start();
   return {
@@ -193,6 +239,7 @@ export function playSequence(
       disposed = true;
       pause();
       window.clearInterval(timer);
+      audio.removeEventListener('timeupdate', tick);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', pause);
       window.removeEventListener('pageshow', onVisibility);

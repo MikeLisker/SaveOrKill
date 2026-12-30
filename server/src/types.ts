@@ -1,4 +1,5 @@
 export interface Song {
+  genrePosition?: number; // Puesto original en el top del artista, antes de filtrar.
   id: string;
   name: string;
   artist: string;
@@ -41,6 +42,8 @@ export interface GameConfig {
 }
 
 export interface Vote {
+  name?: string;
+  avatar?: number;
   playerId: string;
   songId: string;
 }

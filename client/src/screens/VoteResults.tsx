@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import HostWait from '../components/HostWait';
+import {Check,X} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
-import { Calendar } from 'lucide-react';
 import SpotifyButton from '../components/SpotifyButton';
 import type { Round, Player, Vote, GameMode } from '../types';
 
@@ -17,16 +18,55 @@ interface VoteResultsProps {
 }
 
 export default function VoteResults({ mode, round, votes, players, isHost, totalRounds, onNextRound, onEndGame }: VoteResultsProps) {
+  const [revealing,setRevealing]=useState(votes.length>0);
+  const stage=useRef<HTMLElement>(null);
+  useEffect(()=>{
+    const panel=stage.current;
+    if(!revealing || !panel) return;
+    const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const survivors=Array.from(panel.querySelectorAll<HTMLElement>('[data-saved="true"]'));
+    const eliminated=panel.querySelectorAll<HTMLElement>('[data-saved="false"]');
+    const regroup=survivors.length>0 && eliminated.length>0;
+
+    // Medir antes y después de retirar las eliminadas. Flex centra las filas
+    // restantes, incluso si cambia el número de columnas en vertical.
+    const center=window.setTimeout(()=>{
+      if(!regroup) return;
+      const moving=[panel.querySelector('h1')!, ...survivors];
+      const start=moving.map(el=>el.getBoundingClientRect());
+      panel.classList.add('regrouped');
+      if(reduced) return;
+      const end=moving.map(el=>el.getBoundingClientRect());
+      moving.forEach((el,i)=>{
+        const dx=start[i].left-end[i].left;
+        const dy=start[i].top-end[i].top;
+        const scale=start[i].width/end[i].width;
+        el.animate?.([
+          {transformOrigin:'top left',transform:'translate('+dx+'px,'+dy+'px) scale('+scale+')'},
+          {transformOrigin:'top left',transform:'none'}
+        ],{duration:490,easing:'cubic-bezier(.22,.8,.25,1)'});
+      });
+    },1600);
+    const finish=window.setTimeout(()=>setRevealing(false),regroup?3300:2450);
+    return ()=>{
+      window.clearTimeout(center);
+      window.clearTimeout(finish);
+    };
+  },[revealing]);
+  const counts=new Map<string,number>();
+  for(const vote of votes) counts.set(vote.songId,(counts.get(vote.songId)??0)+1);
+  const maxVotes=Math.max(0,...counts.values());
+  const saved=(count:number)=>(count===maxVotes)===(mode==='save');
   const songsWithVotes = round.songs.map(song => ({
     song,
-    voters: votes.filter(v => v.songId === song.id).map(({playerId}) => {
+    voters: votes.filter(v => v.songId === song.id).map(({playerId,name,avatar}) => {
       const player = players.find(p => p.id === playerId);
-      return {playerId, name: player?.name ?? 'Desconocido', avatar: player?.avatar ?? 1};
+      return {playerId, name: name ?? player?.name ?? 'Invitado', avatar: avatar ?? player?.avatar ?? 1};
     })
   })).filter(item => item.voters.length).sort((a,b) => b.voters.length - a.voters.length);
-  const maxVotes = songsWithVotes[0]?.voters.length ?? 0;
+
   const getSongColor = (count: number) =>
-    (count === maxVotes) === (mode === 'save') ? 'var(--color-save)' : 'var(--color-eliminate)';
+    saved(count) ? 'var(--color-save)' : 'var(--color-eliminate)';
 
   // Barras de voto: arrancan en 0 y se llenan hasta su % real al revelar los
   // resultados, en cascada de la más votada a la menos (más claro que un
@@ -34,6 +74,8 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
   const barRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   useEffect(() => {
+    if (revealing) return;
+    const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const tweens = songsWithVotes.map((item, index) => {
       const el = barRefs.current[item.song.id];
       if (!el) return null;
@@ -41,40 +83,43 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
       return gsap.fromTo(
         el,
         { width: '0%' },
-        { width: `${pct}%`, duration: 0.7, delay: index * 0.08, ease: 'power3.out' }
+        { width: `${pct}%`, duration: reduced ? 0 : 0.7, delay: reduced ? 0 : index * 0.08, ease: 'power3.out' }
       );
     });
     return () => tweens.forEach((t) => t?.kill());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [round.roundNumber]);
+  }, [round.roundNumber, revealing]);
+
+  if(revealing && maxVotes>0) {
+    const tied=Array.from(counts.values()).filter(n=>n===maxVotes).length>1;
+    return <section ref={stage} className="round-reveal" data-all-out={!round.songs.some(song=>saved(counts.get(song.id)??0))} role="status">
+      <h1>{round.yearLabel ? 'Año '+round.yearLabel : 'Ronda '+round.roundNumber}{tied && ' · Empate'}</h1>
+      <div className="reveal-covers" data-count={round.songs.length} style={{'--songs':round.songs.length} as React.CSSProperties}>
+        {round.songs.map(song=>{
+          const keep=saved(counts.get(song.id)??0);
+          const Icon=keep?Check:X;
+          return <div className="reveal-song" key={song.id} data-saved={keep}>
+            <div className="reveal-art"><img src={song.albumArt} alt=""/><Icon strokeWidth={3}/></div>
+            <strong>{song.name}</strong>
+            <b>{keep?'Salvada':'Eliminada'}</b>
+          </div>;
+        })}
+      </div>
+    </section>;
+  }
+
 
   return (
     <>
-      <h1 style={{ fontSize: 'clamp(1.5rem, 5vw, 2.5rem)', marginBottom: 'clamp(0.3rem, 1vw, 0.5rem)' }}>Resultados - Ronda {round.roundNumber}</h1>
-      {round.yearLabel && (
-        <div style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 'clamp(0.3rem, 0.8vw, 0.5rem)',
-          background: 'linear-gradient(135deg, var(--color-principal-dark), var(--color-principal))',
-          color: '#fff',
-          borderRadius: 'var(--radius-pill)',
-          padding: 'clamp(0.4rem, 1vw, 0.8rem) clamp(1rem, 2vw, 1.5rem)',
-          fontSize: 'clamp(0.85rem, 2.5vw, 1.1rem)',
-          fontWeight: 700,
-          letterSpacing: 'clamp(1px, 0.3vw, 2px)',
-          marginBottom: 'clamp(0.8rem, 1.5vw, 1.2rem)',
-          boxShadow: '0 4px 16px rgba(128, 22, 199, 0.4)',
-        }}>
-          <Calendar size={18} aria-hidden="true" /> {round.yearLabel}
-        </div>
-      )}
+      <h1 style={{ fontSize: 'clamp(1.5rem, 5vw, 2.5rem)', marginBottom: 'clamp(0.3rem, 1vw, 0.5rem)' }}>
+        {round.yearLabel ? 'Año ' + round.yearLabel : 'Resultados - Ronda ' + round.roundNumber}
+      </h1>
 
       <div className="vote-summary">
         {songsWithVotes.length > 0 ? (
           <div className={`vote-results-grid vote-results-count-${songsWithVotes.length}`}>
             {songsWithVotes
-              .map((item: any) => {
+              .map(item => {
                 const count = item.voters.length;
                 const percentage = votes.length > 0 ? (count / votes.length) * 100 : 0;
                 const barColor = getSongColor(count);
@@ -126,90 +171,14 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
                     </div>
 
                     {/* Avatares de votantes */}
-                    <div className="vote-card-avatars" style={{
-                        display: item.voters.length >= 8 ? 'flex' : 'grid',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        ...(item.voters.length < 8 && {
-                          gridTemplateColumns: 
-                            item.voters.length === 1 ? '1fr' :
-                            item.voters.length === 2 ? 'repeat(2, 1fr)' :
-                            item.voters.length === 3 ? 'repeat(2, 1fr)' :
-                            item.voters.length === 4 ? 'repeat(2, 1fr)' :
-                            item.voters.length === 5 ? 'repeat(3, 1fr)' :
-                            item.voters.length === 6 ? 'repeat(3, 1fr)' :
-                            'repeat(3, 1fr)',
-                          gap: 'clamp(0.25rem, 0.4vw, 0.4rem)'
-                        })
-                      }}>
-                        {item.voters.length >= 8 ? (
-                          <div style={{
-                            fontSize: 'clamp(0.85rem, 1.5vw, 1.1rem)',
-                            fontWeight: 'bold',
-                            color: '#f542cb',
-                            textTransform: 'uppercase',
-                            letterSpacing: '1px'
-                          }}>
-                            TODOS
-                          </div>
-                        ) : (
-                          item.voters.map((voter: any, voterIndex: number) => {
-                            // Lógica para centrar en layouts asimétricos
-                            let shouldCenterInGrid = false;
-                            if (item.voters.length === 3 && voterIndex === 2) shouldCenterInGrid = true;
-                            if (item.voters.length === 5 && voterIndex >= 3) shouldCenterInGrid = true;
-                            if (item.voters.length === 7 && voterIndex >= 6) shouldCenterInGrid = true;
-
-                            return (
-                              <div 
-                                key={voter.playerId}
-                                style={{ 
-                                  display: 'flex',
-                                  flexDirection: 'column',
-                                  alignItems: 'center',
-                                  gap: 'clamp(0.05rem, 0.1vw, 0.1rem)',
-                                  ...(shouldCenterInGrid && { gridColumn: item.voters.length === 3 ? '1 / 3' : item.voters.length === 5 ? '2 / 3' : '2 / 3' })
-                                }}
-                              >
-                                <img 
-                                  src={`/Avatares/${voter.avatar}.png`}
-                                  alt={voter.name}
-                                  title={voter.name}
-                                  style={{
-                                      width: 'clamp(35px, 6.4vw, 51px)',
-                                      height: 'clamp(35px, 6.4vw, 51px)',
-                                    borderRadius: '50%',
-                                    border: '2px solid rgba(139, 255, 98, 0.5)',
-                                    objectFit: 'cover',
-                                    cursor: 'pointer',
-                                    transition: 'all 0.2s ease',
-                                    boxShadow: '0 2px 8px rgba(0,0,0,0.3)'
-                                  }}
-                                  onMouseEnter={(e) => {
-                                    (e.target as HTMLImageElement).style.transform = 'scale(1.1)';
-                                    (e.target as HTMLImageElement).style.borderColor = 'rgba(139, 255, 98, 1)';
-                                  }}
-                                  onMouseLeave={(e) => {
-                                    (e.target as HTMLImageElement).style.transform = 'scale(1)';
-                                    (e.target as HTMLImageElement).style.borderColor = 'rgba(139, 255, 98, 0.5)';
-                                  }}
-                                />
-                                <div style={{ 
-                                  fontSize: 'clamp(0.6rem, 1vw, 0.75rem)', 
-                                  textAlign: 'center',
-                                  fontWeight: 600,
-                                  color: 'rgba(251, 244, 254, 0.85)',
-                                  wordBreak: 'break-word',
-                                  lineHeight: '1.1',
-                                  maxWidth: 'clamp(50px, 8vw, 80px)'
-                                }}>
-                                  {voter.name}
-                                </div>
-                              </div>
-                            );
-                          })
-                        )}
-                      </div>
+                    <div className="vote-card-avatars">
+                      {item.voters.map(voter => (
+                        <div className="round-voter" key={voter.playerId}>
+                          <img src={`/Avatares/${voter.avatar}.png`} alt="" />
+                          <span>{voter.name}</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 );
               })}
@@ -237,9 +206,7 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
       )}
 
       {!isHost && (
-        <p style={{ textAlign: 'center', opacity: 0.7, marginTop: '2rem', fontSize: '1.1rem' }}>
-          Esperando a que el host continúe...
-        </p>
+        <HostWait action="continúe" />
       )}
     </>
   );

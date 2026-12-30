@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import type { MusicSelectionType } from '../types';
+import type { GameMode, MusicSelectionType } from '../types';
 import { Music, Mic, Calendar, Clock, Swords, ArrowRight, Minus, Plus } from 'lucide-react';
 
 interface MusicSetupSelectProps {
+  mode: GameMode;
   onSelectType: (type: MusicSelectionType, songsPerRound?: number, totalRounds?: number, yearRange?: {start: number; end: number}, decadeRange?: {start: number; end: number}) => void;
 }
 
-export default function MusicSetupSelect({ onSelectType }: MusicSetupSelectProps) {
+export default function MusicSetupSelect({ mode, onSelectType }: MusicSetupSelectProps) {
   const [selectedType, setSelectedType] = useState<MusicSelectionType | null>(null);
   const [songCount, setSongCount] = useState(3);
   const [totalRounds, setTotalRounds] = useState(10);
@@ -28,6 +29,15 @@ export default function MusicSetupSelect({ onSelectType }: MusicSetupSelectProps
     { type: 'decade' as const, label: 'POR DÉCADA', icon: <Clock /> },
     { type: 'versus' as const, label: 'VERSUS', icon: <Swords /> },
   ] as const;
+
+  const explanations: Record<MusicSelectionType, string> = {
+    genre: 'Elige un género y juega con los éxitos de distintos artistas.',
+    artist: 'Elige un artista y descubre tanto sus éxitos como canciones de sus álbumes.',
+    year: 'Juega una ronda por año, desde el primero que elijas hasta el último.',
+    decade: 'Cada ronda recorre una década, de la más antigua a la más reciente.',
+    versus: 'Enfrenta dos artistas, géneros, años o décadas. Gana quien reciba ' +
+      (mode === 'eliminate' ? 'menos votos para eliminar.' : 'más votos para salvar.')
+  };
 
   const handleConfirm = () => {
     if (selectedType) {
@@ -60,7 +70,11 @@ export default function MusicSetupSelect({ onSelectType }: MusicSetupSelectProps
       <h1>Configura tu partida</h1>
       <div className="setup-panel">
         <div className="setup-sources">
-          <p>Elige la música de la partida</p>
+          <p className="mode-help" aria-live="polite">
+            {selectedType ? explanations[selectedType] : mode === 'eliminate'
+              ? 'En cada ronda, vota por la canción que quieres eliminar.'
+              : 'En cada ronda, vota por la canción que quieres salvar.'}
+          </p>
           <div className="setup-options">
             {typeOptions.map(({ type, label, icon }) => (
               <button className="btn btn--tile" key={type} type="button" aria-pressed={selectedType === type}
@@ -109,7 +123,7 @@ export default function MusicSetupSelect({ onSelectType }: MusicSetupSelectProps
           <div role="group" aria-label="Canciones por ronda">
             <h2 className="setup-label">Canciones por ronda</h2>
             {selectedType === 'versus' ? (
-              <div className="setup-duel"><Swords /> 2 canciones, una por artista</div>
+              <div className="setup-duel"><Swords /> Una canción de cada lado</div>
             ) : (
               <div className="setup-count">
                 {[2, 3, 4, 5, 6].map(n => (

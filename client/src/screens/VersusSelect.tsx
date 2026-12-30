@@ -1,4 +1,3 @@
-import { Swords } from 'lucide-react';
 import { useState } from 'react';
 import { useCatalogSearch, type Artist } from '../useCatalogSearch';
 
@@ -524,7 +523,7 @@ export default function VersusSelect({ onSelect }: VersusSelectProps) {
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem', opacity: 0.7, marginTop: '1.5rem' }}>
-              <Swords size={28} />
+              VS
             </div>
 
             {/* Opción 2 */}
@@ -890,7 +889,7 @@ export default function VersusSelect({ onSelect }: VersusSelectProps) {
             fontWeight: 700,
             color: 'var(--color-principal)'
           }}>
-            ⚔️ {option1 || '???'} vs {option2 || '???'}
+            {option1 || '???'} vs {option2 || '???'}
           </div>
 
           <button type="button" className="btn btn--primary btn--lg btn--block" onClick={handleSubmit}>

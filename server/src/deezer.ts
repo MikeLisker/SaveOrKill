@@ -1,3 +1,5 @@
+import type {Fact} from './musicHistory.js';
+import {releaseKey} from './factRotation.js';
 import { fisherYatesShuffle } from './shuffle.js';
 import axios from 'axios';
 import type { Song } from './types.js';
@@ -857,6 +859,29 @@ export async function searchByArtist(artistName: string, limit: number = 50): Pr
   }
 }
 
+const GENRE_TOP = 20;
+
+// Aceptamos remasterizaciones de la grabación original. Las etiquetas de
+// versiones se filtran sin descartar títulos como "Live Forever" o "Alive".
+const variant = /(?:[([–—-]\s*)(?:[^()[\]]*?\s)?(?:remix|mix|live|en vivo|acoustic|unplugged|karaoke|instrumental|demo|cover|bootleg|sped up|slowed|nightcore|mashup|dub|rework|track by track)\b/i;
+
+async function genreTop(id: number, artist: string): Promise<Song[]> {
+  const {data} = await metadata(`${DEEZER_API}/artist/${id}/top`, {params:{limit:GENRE_TOP}});
+  const songs: Song[] = [];
+  for (const [index, track] of data.data.slice(0, GENRE_TOP).entries()) {
+    if (!track?.id || !track.title || !track.preview?.trim()) continue;
+    if (!artistMatchesSelection(artist, track.artist?.name ?? '')) continue;
+    if (variant.test(track.title) || /\b(?:remix|karaoke|bootleg)\b/i.test(track.title)) continue;
+    songs.push({
+      id:String(track.id), name:track.title, artist:track.artist.name,
+      previewUrl:track.preview, genrePosition:index + 1,
+      albumArt:track.album?.cover_big || track.album?.cover_medium || track.album?.cover || '',
+      spotifyUrl:track.link || '', isrc:track.isrc, albumName:track.album?.title
+    });
+  }
+  return songs;
+}
+
 export async function searchByGenre(genre: string, limit: number = 2000): Promise<Song[]> {
   try {
     console.log(`🎵 [searchByGenre] Searching: ${genre}`);
@@ -880,7 +905,7 @@ export async function searchByGenre(genre: string, limit: number = 2000): Promis
     const artistsToUse = fisherYatesShuffle([...genreArtists]).slice(0, MAX_ARTISTS_PER_GENRE);
     console.log(`Using ${artistsToUse.length} artists (max: ${MAX_ARTISTS_PER_GENRE})`);
 
-    let allTracks: Song[] = [];
+    const allTracks: Song[] = [];
     const seen = new Set<string>();
     let successfulArtistsCount = 0;
 
@@ -915,28 +940,23 @@ export async function searchByGenre(genre: string, limit: number = 2000): Promis
         }
 
         console.log(`✓ ${artistName} → matched to "${bestArtist.name}" (followers: ${bestArtist.nb_fan || 0})`);
-        successfulArtistsCount++;
-
-        const remainingSlots = limit - allTracks.length;
-        const artistsRemaining = artistsToUse.length - artistsToUse.indexOf(artistName);
-        const tracksPerArtist = Math.ceil(remainingSlots / Math.max(1, artistsRemaining));
-
-        const artistTracks = await getArtistTracksHybrid(bestArtist.id, bestArtist.name, tracksPerArtist);
+        const artistTracks = await genreTop(bestArtist.id, bestArtist.name);
 
         if (!artistTracks.length) {
           console.log(`  No tracks for: ${bestArtist.name}`);
           continue;
         }
 
+        successfulArtistsCount++;
         let addedCount = 0;
         for (const track of artistTracks) {
           if (allTracks.length >= limit) break;
-          const songId = track.id.toString();
-          if (seen.has(songId)) continue;
-
-          const song: Song = track;
+          const songId = track.isrc || track.id;
+          const identity = normalizeSongIdentity(track.name.replace(/\s[-–—]\s.*remaster.*$/i, ''), track.artist);
+          if (seen.has(songId) || seen.has(identity)) continue;
           seen.add(songId);
-          allTracks.push(song);
+          seen.add(identity);
+          allTracks.push(track);
           addedCount++;
         }
 
@@ -1247,4 +1267,63 @@ export async function searchGenres(query: string): Promise<string[]> {
   
   console.log(`Found ${genres.length} genres matching "${query}"`);
   return genres;
+}
+
+// Perfil para Versus. No pide pistas adicionales.
+export async function artistProfile(name: string) {
+  const response = await metadata(DEEZER_API + '/search/artist', { params: { q: name, limit: 50 } });
+  const hit = response.data.data.find(row => row.name?.toLowerCase() === name.trim().toLowerCase());
+  if (!hit) return;
+  return { id: Number.isSafeInteger(hit.id) ? hit.id : undefined, image: hit.picture_big || hit.picture_medium || '' };
+}
+
+// Consultar álbumes, EP y sencillos en cada partida.
+export async function albumMilestones(id: number, name: string) {
+  const response = await axios.get(DEEZER_API + '/artist/' + id + '/albums', {params:{limit:100},timeout:6000});
+  if(!Array.isArray(response.data?.data)) return [];
+  const today = new Date().toISOString().slice(0,10);
+  const kinds=new Map([['album','el álbum'],['ep','el EP'],['single','el sencillo']]);
+  const albums = response.data.data.filter((row:any) =>
+    kinds.has(row.record_type) && Number.isSafeInteger(row.id) && row.id > 0 &&
+    typeof row.title === 'string' && row.title.trim() && !/deluxe|remaster|anniversary|karaoke/i.test(row.title) &&
+    /^(19|20)\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(row.release_date) &&
+    row.release_date <= today && (!row.artist?.id || row.artist.id === id));
+  const facts:Fact[] = albums.map((row:any) => ({
+    fact: 'En ' + row.release_date.slice(0,4) + ', ' + name + ' lanzó ' + kinds.get(row.record_type) + ' «' + row.title + '».',
+    eventKey:releaseKey(name,row.title,row.release_date.slice(0,4),row.record_type),
+    source: 'https://www.deezer.com/album/' + row.id
+  })).filter((item:{fact:string}) => item.fact.length <= 115);
+  const full=albums.filter((row:any)=>row.record_type!=='single');
+  const sample=fisherYatesShuffle<{id:number}>(full.length?full:albums).slice(0,2);
+  const details=await Promise.all(sample.map(async row=>{
+    try {
+      const {data}=await axios.get(DEEZER_API+'/album/'+row.id,{timeout:3500,maxContentLength:1500000});
+      return albumDetails(data,id,row.id);
+    } catch { return []; }
+  }));
+  return [...facts,...details.flat()];
+}
+
+// Usar solo ediciones completas para comparar canciones dentro del disco.
+export function albumDetails(album:any,artistId:number,albumId:number):Fact[] {
+  if(album?.id!==albumId || album.artist?.id!==artistId || !album.title?.trim?.()) return [];
+  const source='https://www.deezer.com/album/'+albumId;
+  const title='«'+album.title+'»';
+  const facts:Fact[]=[];
+  const add=(category:string,fact:string)=>{
+    if(fact.length<=115) facts.push({category,fact,source});
+  };
+  if(typeof album.label==='string' && album.label.trim()) add('labels',title+' se publicó con el sello '+album.label.trim()+'.');
+  const tracks=album.tracks?.data;
+  if(!Array.isArray(tracks) || tracks.length!==album.nb_tracks || tracks.length<2 || album.tracks.next ||
+    !tracks.every(track=>typeof track?.title==='string' && track.title.trim() && Number.isInteger(track.duration) && track.duration>0)) return facts;
+  const time=(seconds:number)=>Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+  const total=tracks.reduce((sum,track)=>sum+track.duration,0);
+  add('album',title+' reúne '+tracks.length+' pistas que suman '+Math.floor(total/60)+' min y '+total%60+' s.');
+  add('sequence','«'+tracks[0].title+'» abre '+title+' y «'+tracks.at(-1).title+'» lo cierra.');
+  const sorted=[...tracks].sort((a,b)=>a.duration-b.duration);
+  const short=sorted[0], long=sorted.at(-1);
+  if(long.duration>sorted.at(-2).duration) add('duration','La pista más larga de '+title+' es «'+long.title+'» ('+time(long.duration)+').');
+  if(short.duration<sorted[1].duration) add('duration','La pista más corta de '+title+' es «'+short.title+'» ('+time(short.duration)+').');
+  return facts;
 }

@@ -1,34 +1,57 @@
+import AvatarPicker from '../components/AvatarPicker';
 import type { Room } from '../types';
-import { Users, Copy, Crown, Play, Loader, Wand2 } from 'lucide-react';
+import { Users, Copy, Edit2, Crown, Play, Loader, Wand2 } from 'lucide-react';
 import { socket } from '../socket';
 import React from 'react';
 
 interface LobbyProps {
+  myId?: string;
   room: Room;
   isHost: boolean;
   onStartGame: () => void;
 }
 
-export default function Lobby({ room, isHost, onStartGame }: LobbyProps) {
-  const [copied, setCopied] = React.useState(false);
+// En la red local por HTTP, Clipboard API puede no estar disponible.
+function copyDuringGesture(text: string) {
+  let written = false;
+  const copy = (event: ClipboardEvent) => {
+    if (!event.clipboardData) return;
+    event.preventDefault();
+    event.clipboardData.setData('text/plain', text);
+    written = true;
+  };
+  document.addEventListener('copy', copy);
+  try {
+    return document.execCommand('copy') && written;
+  } catch {
+    return false;
+  } finally {
+    document.removeEventListener('copy', copy);
+  }
+}
+
+export default function Lobby({ myId, room, isHost, onStartGame }: LobbyProps) {
+  const [editing, setEditing] = React.useState(false);
+  const me = room.players.find(player => player.id === (myId ?? socket.id));
+  const [copyState, setCopyState] = React.useState<'idle' | 'copied' | 'failed'>('idle');
+  const copied = copyState === 'copied';
   const [transferringHost, setTransferringHost] = React.useState(false);
 
-  const [showLink, setShowLink] = React.useState(false);
-  const link = window.location.origin + '?room=' + room.id;
+  // El enlace cambia con el archivo compilado para evitar HTML antiguo en caché.
+  const build = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.src.match(/index-([\w-]+)\.js/)?.[1];
+  const invitation = 'Save or Kill es un juego de salvar o eliminar canciones. ¡Juguemos!\n' + window.location.origin + '?room=' + room.id + (build ? '&v=' + build : '');
   React.useEffect(() => {
-    if (!copied) return;
-    const timeout = window.setTimeout(() => setCopied(false), 2000);
+    if (copyState === 'idle') return;
+    const timeout = window.setTimeout(() => setCopyState('idle'), 2000);
     return () => window.clearTimeout(timeout);
-  }, [copied]);
+  }, [copyState]);
 
   const copyRoomLink = async () => {
     try {
-      await navigator.clipboard.writeText(link);
-      setCopied(true);
-      setShowLink(false);
+      await navigator.clipboard.writeText(invitation);
+      setCopyState('copied');
     } catch {
-      // En HTTP dentro de la red local el navegador puede deshabilitar el portapapeles.
-      setShowLink(true);
+      setCopyState(copyDuringGesture(invitation) ? 'copied' : 'failed');
     }
   };
 
@@ -39,6 +62,13 @@ export default function Lobby({ room, isHost, onStartGame }: LobbyProps) {
 
   return (
     <div className="screen-container">
+      {editing && me && (
+        <AvatarPicker selectedAvatar={me.avatar} onClose={() => setEditing(false)}
+          onSelect={avatar => {
+            if (avatar !== me.avatar) socket.emit('change-avatar', { roomId: room.id, avatar });
+            setEditing(false);
+          }} />
+      )}
       <div style={{ width: '100%', marginBottom: 'clamp(0.6rem, 0.8vw, 0.8rem)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 'clamp(0.8rem, 1.2vw, 1rem)' }}>
           <h2 style={{ fontSize: 'clamp(1.1rem, 3.2vh + 0.8vw, 2rem)', margin: 0, display: 'flex', alignItems: 'center', gap: 'clamp(8px, 1.6vh + 1vw, 15px)' }}>
@@ -46,7 +76,7 @@ export default function Lobby({ room, isHost, onStartGame }: LobbyProps) {
           </h2>
         </div>
 
-        <div className="players-grid" style={{
+        <div className="players-grid" data-count={room.players.length} style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(4, 1fr)',
           gap: 'var(--space-sm)',
@@ -89,28 +119,21 @@ export default function Lobby({ room, isHost, onStartGame }: LobbyProps) {
                 marginBottom: 'clamp(0.6rem, 1.5vw, 1rem)',
                 fontSize: 'clamp(1.2rem, 3vw, 1.8rem)',
                 fontWeight: 'bold',
-                overflow: 'hidden',
                 position: 'relative'
               }}>
-                <img
+                {player === me && !transferringHost && (
+                  <button type="button" className="lobby-avatar-edit" aria-label="Cambiar mi avatar"
+                    onClick={() => setEditing(true)}>
+                    <span><Edit2 size={18} color="white" aria-hidden="true" /></span>
+                  </button>
+                )}
+                <img key={player.avatar}
                   src={`/Avatares/${player.avatar}.png`}
                   alt={player.name}
                   style={{
                     width: '100%',
                     height: '100%',
-                    objectFit: 'cover'
-                  }}
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).style.display = 'none';
-                    const parent = (e.target as HTMLImageElement).parentElement;
-                    if (parent) {
-                      parent.style.backgroundColor = `hsl(${player.avatar * 22.5}, 70%, ${player.isHost ? '60%' : '50%'})`;
-                      parent.style.color = '#fff';
-                      parent.style.textShadow = '0 2px 4px rgba(0,0,0,0.3)';
-                      const fallback = document.createElement('div');
-                      fallback.textContent = player.avatar.toString();
-                      parent.appendChild(fallback);
-                    }
+                    borderRadius: '50%', objectFit: 'cover'
                   }}
                 />
               </div>
@@ -131,13 +154,12 @@ export default function Lobby({ room, isHost, onStartGame }: LobbyProps) {
         <button
           type="button"
           onClick={copyRoomLink}
+          aria-live="polite"
           className={`btn ${copied ? 'btn--save' : 'btn--secondary'} btn--sm`}
           style={{ width: 'auto' }}
         >
-          <Copy size={16} /> {copied ? '¡Copiado!' : 'Copiar Enlace'}
+          {copied ? 'Mensaje copiado' : copyState === 'failed' ? 'No se pudo copiar' : <><Copy size={16} /> Copiar enlace</>}
         </button>
-        {showLink && <input aria-label="Enlace de la sala" readOnly autoFocus value={link}
-          onFocus={e => e.currentTarget.select()} onClick={e => e.currentTarget.select()} />}
       </div>
 
       <div style={{ marginTop: 'var(--space-sm)' }}>
@@ -177,7 +199,7 @@ export default function Lobby({ room, isHost, onStartGame }: LobbyProps) {
         ) : (
           <div className="card" style={{ background: 'rgba(128, 22, 199, 0.1)', border: '1px solid var(--color-principal)', marginTop: 'clamp(1rem, 2vw, 1.5rem)' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'clamp(0.6rem, 1.5vw, 1rem)' }}>
-              <Loader size={24} className="spin" style={{ animation: 'spin 2s linear infinite' }} />
+              <Loader color="#fff" size={24} className="spin" style={{ animation: 'spin 2s linear infinite' }} />
               <div>
                 <h3 style={{ margin: 0, fontSize: 'clamp(0.8rem, 2.5vw, 1.1rem)', textAlign: 'left' }}>ESPERANDO AL HOST</h3>
                 <p style={{ margin: 0, fontSize: 'clamp(0.6rem, 1.5vw, 0.8rem)', textAlign: 'left', opacity: 0.7 }}>El anfitrión está configurando la partida...</p>

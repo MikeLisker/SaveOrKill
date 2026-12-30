@@ -40,6 +40,8 @@ export interface GameConfig {
 }
 
 export interface Vote {
+  name?: string;
+  avatar?: number;
   playerId: string;
   songId: string;
 }
