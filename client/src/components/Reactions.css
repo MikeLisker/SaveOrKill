@@ -1,0 +1,74 @@
+.reactions,.container.reaction-space {
+  --reaction-size:clamp(34px,5.6vmin,68px);
+  --reaction-tap:clamp(44px,5.4vmin,72px);
+  --reaction-bottom:max(10px,env(safe-area-inset-bottom,0px));
+  --reaction-edge:max(6px,env(safe-area-inset-right,0px),env(safe-area-inset-left,0px));
+}
+#root .container.reaction-space {
+  max-width:calc(100vw - 2 * (var(--reaction-size) + var(--reaction-edge) + 6px));
+  margin-bottom:calc(var(--reaction-tap) + var(--reaction-bottom) + 3px);
+}
+.reactions {position:fixed;inset:0;pointer-events:none;z-index:var(--z-raised);overflow:hidden}
+body:has(.modal-backdrop) .reactions {display:none}
+.reaction-bar {
+  position:absolute;right:max(14px,var(--reaction-edge));bottom:var(--reaction-bottom);
+  display:flex;align-items:center;gap:8px;pointer-events:auto;
+}
+.reaction-toggle,.reaction-options {
+  display:flex;align-items:center;justify-content:center;
+  background:rgba(35,27,39,.94);border:1px solid #ffffff30;border-radius:999px;
+  box-shadow:0 4px 18px #0004;
+}
+.reaction-bar button {
+  cursor:pointer;touch-action:manipulation;color:white;display:grid;place-items:center;
+  width:var(--reaction-tap);height:var(--reaction-tap);padding:0;border-radius:50%;
+  -webkit-tap-highlight-color:transparent;
+}
+.reaction-toggle svg {width:54%;height:54%}
+.reaction-toggle[aria-expanded=true] {color:var(--color-primary,#ff41c4);border-color:currentColor}
+.reaction-options {padding:0 3px;transform-origin:right center}
+.reaction-options button {background:none;border:0;font:normal calc(var(--reaction-tap) * .55)/1 "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}
+.reaction-bar button:focus-visible {outline:2px solid white;outline-offset:1px}
+.reaction-bar button:active {background:#ffffff28;transform:scale(.93)}
+@media(hover:hover){.reaction-bar button:hover {background-color:#ffffff1e}}
+.reaction-bubble {
+  position:absolute;left:var(--reaction-edge);bottom:calc(var(--reaction-bottom) + var(--reaction-tap) + 12px);
+  width:var(--reaction-size);height:var(--reaction-size);display:grid;place-items:center;
+  font:normal calc(var(--reaction-size) * .8)/1 "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;
+  text-shadow:0 2px 5px #0006;animation:reaction-rise 2.5s linear forwards;
+}
+.reaction-bubble[data-right=true] {left:auto;right:var(--reaction-edge)}
+.reaction-bubble img {position:absolute;right:0;bottom:-6%;width:49%;aspect-ratio:1;border:1.5px solid white;border-radius:50%;background:#24182c;box-shadow:0 2px 6px #0007}
+@keyframes reaction-rise {
+  0% {opacity:0;transform:translateY(0) scale(.65)}
+  9% {opacity:1;transform:translate(2px,-5vh)}
+  48% {transform:translate(-4px,-26vh)}
+  75% {opacity:1}
+  100% {opacity:0;transform:translate(3px,-55vh) scale(.9)}
+}
+@media(prefers-reduced-motion:no-preference){
+  .reaction-options {animation:show-reactions .14s ease-out}
+  @keyframes show-reactions {from{opacity:0;transform:scale(.92)}}
+}
+@media(prefers-reduced-motion:reduce){
+  .reaction-bubble {animation:reaction-fade .75s ease-out forwards}
+  @keyframes reaction-fade {70%{opacity:1}100%{opacity:0}}
+}
+@media(max-width:440px){
+  .reactions,.container.reaction-space {--reaction-bottom:calc(24px + env(safe-area-inset-bottom,0px))}
+  .reaction-bar {right:8px;gap:4px}
+  .reaction-options button {width:min(44px,calc((100vw - 76px) / 5))}
+}
+
+/* Dejar sitio para la barra durante la revelación en teléfonos cortos. */
+@media (orientation:portrait) and (max-height:640px) {
+  .reaction-space .round-reveal .songs-wrap {margin-bottom:0}
+  .reaction-space .round-reveal .songs-voting-grid {row-gap:6px}
+  .reaction-space .round-reveal .song-slot .song-art {width:min(100%,var(--cover),calc(12 * var(--unit-height)));margin-bottom:2px}
+}
+@media (orientation:landscape) and (max-height:440px) {
+  .reaction-space .round-reveal .songs-wrap {margin-bottom:0}
+  .reaction-space .round-reveal .songs-voting-grid {row-gap:4px}
+  .reaction-space .round-reveal .song-slot .song-art {margin-bottom:1px}
+  .reaction-space .round-reveal :is(.songs-grid-count-5,.songs-grid-count-6) .song-art {width:min(100%,calc(17 * var(--unit-height)))}
+}
