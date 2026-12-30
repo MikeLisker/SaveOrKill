@@ -83,8 +83,8 @@ test('Versus consulta ambos rivales y muestra solo el ganador o ninguno en empat
     if(mode==='tie') assert.equal(result.fact,undefined);
     else assert.match(result.fact,mode==='save'?/198\d/:/200\d/);
   }
-  assert.equal(calls.length,6);
-  calls.forEach((year,i)=>assert.equal(Math.floor(year/10),i%2?200:198));
+  assert.equal(calls.length,12);
+  for(const decade of [198,200]) assert.equal(calls.filter(year=>Math.floor(year/10)===decade).length,6);
 });
 
 test('género usa la web y no reutiliza un dato anterior si falla la fuente',async t=>{
@@ -237,4 +237,107 @@ test('no confunde una reedición con un lanzamiento del año seleccionado',async
   t.mock.method(axios,'get',async()=>({data:{id:3,title:'Tema',artist:{name:'Artista'},release_date:'2021-03-04'}}));
   assert.deepEqual(await editionFact({type:'year',name:'1991'},{id:'3'}),[]);
   assert.deepEqual(await editionFact({type:'artist',name:'Otra'},{id:'3'}),[]);
+});
+
+import {collect,draw,releaseKey,topicKey} from '../dist/factRotation.js';
+
+test('cada hito único tiene un boleto aunque aparezca en varias fuentes',t=>{
+  const key=releaseKey('Banda','Debut','2010','album');
+  const pool=new Map();
+  collect(pool,[
+    {fact:'Premio',source:'wikidata'},
+    {fact:'Lanzamiento',source:'musicbrainz.org/',eventKey:key},
+    {fact:'La banda lanzó su álbum',source:'deezer',eventKey:releaseKey('BANDA','Debut','2010','album')},
+    {fact:'Otro',source:'deezer'}
+  ]);
+  assert.equal(pool.size,3);
+  for(let i=0;i<3;i++){
+    const mock=t.mock.method(Math,'random',()=>(i+0.5)/3);
+    const choice=draw('test'+i,pool);
+    assert.equal(choice.fact,['Premio','Lanzamiento','Otro'][i]);
+    assert.ok(!('eventKey' in choice));
+    mock.mock.restore();
+  }
+});
+
+test('1000 sorteos por modo excluyen los cinco anteriores y rotan al agotarse',()=>{
+  for(const type of ['artist','genre','year','decade']){
+    const key=topicKey({type,name:'1970'});
+    const pool=new Map();
+    collect(pool,Array.from({length:8},(_,i)=>({fact:'Dato '+i,source:'web'})));
+    const seen=[];
+    for(let i=0;i<1000;i++){
+      const fact=draw(key,pool).fact;
+      assert.ok(!seen.slice(-5).includes(fact));
+      seen.push(fact);
+    }
+    const two=new Map([...pool].slice(0,2));
+    const a=draw(key,two).fact;
+    assert.notEqual(draw(key,two).fact,a);
+    assert.equal(draw(key,two).fact,a);
+  }
+  assert.equal(topicKey({type:'decade',name:'1990s'}),topicKey({type:'decade',name:'1990',end:1990}));
+});
+
+test('un premio, álbumes, EP, sencillos y canciones compiten juntos sin importar el orden de llegada',async t=>{
+  let searches=0;
+  t.mock.method(axios,'get',async (url,{params})=>{
+    if(url.endsWith('/search/artist')) return {data:{data:[{name:params.q,id:17}]}};
+    if(url.endsWith('/albums')) return {data:{data:['album','ep','single','single'].map((record_type,i)=>({
+      id:i+1,title:'Disco '+i,record_type,release_date:'2020-01-02'
+    }))}};
+    if(url.includes('/track/')) return {data:{id:77,title:'Pista',artist:{name:'Grupo'},release_date:'2019-10-10'}};
+    if(params.action==='wbsearchentities'){
+      searches++;
+      return {data:{search:[{id:'Q1',label:'Grupo',description:'banda'}]}};
+    }
+    if(params.props==='claims') return {data:{entities:{Q1:{claims:{P166:[{
+      mainsnak:{datavalue:{value:{id:'Q2'}}},
+      qualifiers:{P585:[{datavalue:{value:{time:'+2022-01-01T00:00:00Z',precision:11}}}]}
+    }]}}}}};
+    if(params.props==='labels') return {data:{entities:{Q2:{labels:{es:{value:'Premio de prueba'}}}}}};
+    throw Error('503');
+  });
+  t.mock.method(Math,'random',()=>0);
+  const seen=[];
+  for(let i=0;i<6;i++){
+    const config={selectionType:'artist',artist:'Grupo'};
+    const room={gameConfig:config};
+    const pending=prepareStory(room,config);
+    if(i%2) await pending;
+    await prepareEditions(room,{songs:[{id:'77'}]});
+    await pending;
+    const result=story(room,0,0);
+    assert.equal(story(room,0,0),result);
+    seen.push(result.fact);
+  }
+  assert.equal(searches,6);
+  assert.equal(new Set(seen).size,6);
+  for(const kind of ['Premio','álbum','EP','sencillo','Pista']) assert.ok(seen.some(text=>text.includes(kind)));
+});
+
+test('Versus no consume el hito del perdedor y comparte rotación con el modo normal',async t=>{
+  t.mock.method(Math,'random',()=>0);
+  t.mock.method(axios,'get',async(_,{params})=>({data:{parse:{text:{'*':yearTable(params.page.slice(-4))}}}}));
+  const config={selectionType:'versus',mode:'save',versusConfig:{type:'year',option1:'1976',option2:'1977'}};
+  const room={gameConfig:config};
+  await prepareStory(room,config);
+  assert.match(story(room,3,1).fact,/Song 1/);
+  for(const year of [1976,1977]){
+    room.gameConfig={selectionType:'year',yearRange:{start:year,end:year}};
+    await prepareStory(room,room.gameConfig);
+    assert.match(story(room,0,0).fact,year===1976?/Song 2/:/Song 1/);
+  }
+});
+
+test('rango con pocos datos amplía a otro año sin salir del rango',async t=>{
+  const years=[];
+  t.mock.method(axios,'get',async(_,{params})=>{
+    const year=params.page.slice(-4);
+    years.push(year);
+    return {data:{parse:{text:{'*':yearTable(year)}}}};
+  });
+  const config={selectionType:'year',yearRange:{start:2007,end:2008}};
+  await prepareStory({gameConfig:config},config);
+  assert.deepEqual(years.sort(),['2007','2008']);
 });

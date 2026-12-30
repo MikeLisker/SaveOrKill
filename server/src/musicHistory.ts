@@ -1,9 +1,10 @@
+import {releaseKey} from './factRotation.js';
 import {webHistory} from './webHistory.js';
 import { discography } from './discography.js';
 import axios from 'axios';
 import type {GameConfig} from './types.js';
 
-export type Fact = {fact:string; source:string};
+export type Fact = {fact:string; source:string; eventKey?:string};
 export type Topic = {type:string; name:string; end?:number};
 const normalize = (s:string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').trim()
   .replace(/^hip hop$/, 'hip-hop').replace(/^regueton$/, 'reggaeton');
@@ -44,7 +45,7 @@ async function artistFacts(name:string):Promise<Fact[]> {
 }
 
 async function awards(name:string,id:string,claims:any):Promise<Fact[]> {
-  const prizes=new Map<string,{year:string; nomination:boolean}>();
+  const prizes=new Map<string,{prize:string; year:string; nomination:boolean}>();
   const won=claims?.P166 ?? [];
   for (const award of [...won,...(claims?.P1411 ?? [])]) {
     const prize=award.mainsnak?.datavalue?.value?.id;
@@ -52,17 +53,18 @@ async function awards(name:string,id:string,claims:any):Promise<Fact[]> {
     const year=date?.time?.match(/^\+(\d{4})-/)?.[1];
     if (award.rank!=='deprecated' && prize && year && date.precision>=9 && +year<=new Date().getFullYear()) {
       const nomination=!won.includes(award);
-      if (!nomination || !prizes.has(prize)) prizes.set(prize,{year,nomination});
+      const key=prize+':'+year;
+      if (!nomination || !prizes.has(key)) prizes.set(key,{prize,year,nomination});
     }
   }
   if (!prizes.size) return [];
-  const ids=[...prizes.keys()].slice(0,40);
+  const ids=[...new Set([...prizes.values()].map(p=>p.prize))].slice(0,40);
   const {entities}=await wiki({action:'wbgetentities',ids:ids.join('|'),props:'labels',languages:'es|en'});
-  return ids.flatMap(q=>{
+  return [...prizes.values()].flatMap(({prize:q,year,nomination})=>{
     const labels=entities?.[q]?.labels;
     const title=labels?.es?.value || labels?.en?.value;
     if (!title || title.length>95 || !/grammy|brit award|premio|music award|rock and roll hall of fame|música|mtv|jun[oó] award/i.test(title)) return [];
-    const {year,nomination}=prizes.get(q)!;
+
     const action=nomination?' obtuvo una nominación a ':' recibió el reconocimiento ';
     return [{fact:'En '+year+', '+name+action+'«'+title+'».',source:'https://www.wikidata.org/wiki/'+id+(nomination?'#P1411':'#P166')}];
   });
@@ -81,7 +83,14 @@ export async function relatedHistory(page:string,html:string,includeOrigin=true)
     const j=Math.floor(Math.random()*(i+1));
     [titles[i],titles[j]]=[titles[j],titles[i]];
   }
-  const {entities}=await wiki({action:'wbgetentities',sites:'eswiki',titles:[page,...titles.slice(0,38)].join('|'),
+  const first=await genreBatch(page,titles.slice(0,38),includeOrigin);
+  if(first.length>=6 || titles.length<=38) return first;
+  const extra=await genreBatch(page,titles.slice(38,76),false).catch(()=>[]);
+  return [...first,...extra];
+}
+
+async function genreBatch(page:string,titles:string[],includeOrigin:boolean):Promise<Fact[]> {
+  const {entities}=await wiki({action:'wbgetentities',sites:'eswiki',titles:[page,...titles].join('|'),
     props:'claims|labels|sitelinks',sitefilter:'eswiki',languages:'es'});
   const items=Object.values<any>(entities??{});
   const genre=items.find(e=>e.sitelinks?.eswiki?.title===page);
@@ -154,5 +163,5 @@ export async function editionFact(topic:Topic, song:{id:string;artist:string;nam
   const title=data.title_short||data.title;
   if(typeof title!=='string'||!title.trim()) return [];
   const fact='En '+year+' se publicó esta edición de «'+title+'» de '+data.artist.name+'.';
-  return fact.length<=115?[{fact,source:'https://www.deezer.com/track/'+song.id}]:[];
+  return fact.length<=115?[{fact,eventKey:releaseKey(data.artist.name,title,date.slice(0,4),'single'),source:'https://www.deezer.com/track/'+song.id}]:[];
 }

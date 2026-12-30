@@ -26,7 +26,7 @@ export function parseHistory(html:string,source:string,label:string,year?:number
     if(!/Title[\s\S]*?Artist/i.test(table)) return [];
     for(const [row] of table.matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi)){
       const cells=Array.from(row.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi),m=>plain(m[1]));
-      if(cells.length!==3 || !/^(?:[1-9]|10)$/.test(cells[0])) continue;
+      if(cells.length!==3 || !/^(?:[1-9]\d?|100)$/.test(cells[0])) continue;
       const [rank,title,artist]=cells;
       if(!title || !artist) continue;
       add('En '+year+', «'+title.replace(/^"|"$/g,'')+'» de '+artist+' fue n.º '+rank+' del Hot 100 anual de Billboard en EE. UU.');
@@ -77,6 +77,12 @@ export async function webHistory(topic:Topic,key:string,related:(page:string,htm
     if(!html) return genre ? related(page,'').catch(()=>[]) : [];
     const facts=parseHistory(html,base+'/wiki/'+encodeURIComponent(page.replaceAll(' ','_')),label,year);
     if(genre) facts.push(...await related(data.parse.title??page,html,!facts.some(f=>f.fact.startsWith('Orígenes'))).catch(()=>[]));
+    if(year && start<end && facts.length<6) {
+      // Probar otro año del rango solo si la tabla es escasa.
+      const next=start+Math.floor(Math.random()*(end-start));
+      const other=next>=year?next+1:next;
+      facts.push(...await webHistory({type:'year',name:String(other)},String(other),related));
+    }
     return facts;
   } catch(error) {
     console.warn('[history] Wikipedia',topic.type,(error as Error).message);

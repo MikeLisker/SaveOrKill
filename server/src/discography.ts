@@ -1,3 +1,4 @@
+import {releaseKey} from './factRotation.js';
 import axios from 'axios';
 import type {Fact} from './musicHistory.js';
 
@@ -46,7 +47,7 @@ export async function discography(name:string,artist?:string):Promise<Fact[]> {
     const when=date.length===10
       ?'El '+new Date(date).toLocaleDateString('es-ES',{dateStyle:'long',timeZone:'UTC'})
       :'En '+date.slice(0,4);
-    facts.push({fact:when+' salió '+kind+' «'+row.title+'» de '+name+'.',
+    facts.push({eventKey:releaseKey(name,row.title,date.slice(0,4),row['primary-type'].toLowerCase()),fact:when+' salió '+kind+' «'+row.title+'» de '+name+'.',
       source:'https://musicbrainz.org/release-group/'+row.id});
   }
   return facts;
