@@ -1,3 +1,4 @@
+import './catalogNotice.css';
 import { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react';
 import { socket, SERVER_URL } from './socket';
 import type { Room, GameConfig, Round, Vote } from './types';
@@ -82,6 +83,7 @@ function App() {
       document.removeEventListener('visibilitychange', check);
     };
   }, []);
+  const [catalogNotice,setCatalogNotice]=useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [isConnected, setIsConnected] = useState(socket.connected);
@@ -395,6 +397,12 @@ function App() {
     window.addEventListener('pageshow', sync);
     window.addEventListener('focus', sync);
 
+    let noticeTimer:number|undefined;
+    socket.on('catalog-notice',(message:string)=>{
+      window.clearTimeout(noticeTimer);
+      setCatalogNotice(message);
+      noticeTimer=window.setTimeout(()=>setCatalogNotice(''),4500);
+    });
     socket.on('game-loading', ({ loadedYears, totalYears }: { loadedYears: number; totalYears: number }) => {
       setLoadingProgress({ loaded: loadedYears, total: totalYears });
       setCurrentScreen('loading');
@@ -404,6 +412,7 @@ function App() {
       round: Round; clock: RoundClock; totalRounds: number; currentYear?: number | null; currentDecade?: number | null;
       selectionType: GameConfig['selectionType']; mode: GameConfig['mode'];
     }) => {
+      setCatalogNotice('');
       updateClock(clock);
       setCurrentRound(round);
       setTotalRounds(total);
@@ -488,6 +497,8 @@ function App() {
       document.removeEventListener('visibilitychange', sync);
       window.removeEventListener('focus', sync);
       window.removeEventListener('pageshow', sync);
+      socket.off('catalog-notice');
+      window.clearTimeout(noticeTimer);
       socket.off('game-loading');
       socket.off('game-started');
       socket.off('game-error');
@@ -705,6 +716,7 @@ function App() {
           <RoundHeading mode={gameConfig.mode!} />
         )}
       </Header>
+      {room && catalogNotice && <div className="catalog-notice" role="status">{catalogNotice}</div>}
       {room && <div className="room-corner">Sala <strong>{room.id}</strong></div>}
       <div className="container" data-screen={currentScreen} key={currentScreen}>
         {/* Aviso permanente si no hay servidor: antes esto fallaba en silencio */}

@@ -396,6 +396,11 @@ io.on('connection', (socket) => {
       const round = success ? await gameManager.generateRound(roomId) : null;
       if (gameManager.getRoom(roomId) !== room) return;
       if (round) {
+        if(room.catalogNotice){
+          io.to(roomId).emit('catalog-notice',room.catalogNotice);
+          await new Promise(resolve=>setTimeout(resolve,3200));
+          if(gameManager.getRoom(roomId)!==room || room.currentRound!==round)return;
+        }
         sendRound(room, round, 'game-started');
       } else {
         gameManager.resetGame(roomId);
@@ -474,7 +479,9 @@ io.on('connection', (socket) => {
       const round = await gameManager.generateRound(roomId);
       if (gameManager.getRoom(roomId) !== room) return;
       if (round) sendRound(room, round, 'new-round');
-      else {
+      else if(room.currentRound && room.currentRound.roundNumber<room.totalRounds){
+        socket.emit('catalog-notice','No se pudo completar la ronda. Pulsa Siguiente ronda para reintentar.');
+      } else {
         io.to(roomId).emit('game-finished', finishHighlight(room), gameStats(room));
       }
     } finally {
@@ -650,10 +657,11 @@ process.on('unhandledRejection', (reason, promise) => {
   console.error('Reason:', reason);
 });
 
-httpServer.listen(PORT, '0.0.0.0', () => {
+const address=process.env.LOCAL_ONLY==='1'?'127.0.0.1':'0.0.0.0';
+httpServer.listen(PORT, address, () => {
   console.log('=== Server Started Successfully ===');
   console.log(`Port: ${PORT}`);
   console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
-  console.log(`URL: http://0.0.0.0:${PORT}`);
+  console.log(`URL: http://${address}:${PORT}`);
   console.log(`Client Build: ${clientBuildPath}`);
 });

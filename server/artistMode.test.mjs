@@ -1,5 +1,6 @@
 // Run after npm run build with node --test artistMode.test.mjs
 import test from 'node:test';
+test.beforeEach(t=>t.mock.method(axios,'head',async()=>({status:200,headers:{'content-type':'audio/mpeg'}})));
 import assert from 'node:assert/strict';
 import axios from 'axios';
 import { buildDeck } from './dist/artistMode.js';
@@ -36,8 +37,9 @@ test('reintenta error y búsqueda vacía, combina, deduplica y reutiliza sin rep
   const room = createRoom('A','user',1);
   t.mock.timers.reset();
   let search=0, calls=0;
-  const track = id => ({id, artist:{name:'Test'},title:'Song '+id,preview:'test'});
+  const track = id => ({id, artist:{name:'Test'},title:'Song '+id,preview:'https://cdnt-preview.dzcdn.net/fake'});
   t.mock.method(axios,'get',async (path,{params})=>{
+    if(path.includes('/track/')) return {data:track(Number(path.split('/').at(-1)))};
     calls++;
     if(path.endsWith('/search/artist')){
       search++;

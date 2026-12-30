@@ -1,4 +1,8 @@
 export interface Song {
+  rank?:number;
+  tier?:number;
+  credits?:string[];
+  references?:string[];
   genrePosition?: number; // Puesto original en el top del artista, antes de filtrar.
   id: string;
   name: string;
@@ -58,6 +62,7 @@ export interface Round {
 }
 
 export interface Room {
+  catalogNotice?:string;
   id: string;
   players: Player[];
   gameConfig: GameConfig | null;
@@ -69,9 +74,6 @@ export interface Room {
   createdAt: number;
   waitingPlayers?: Set<string>; // IDs de jugadores esperando la siguiente ronda
   disconnectedPlayers?: Map<string, { name: string; avatar: number; isHost: boolean }>;
-  // Modo versus: pools de canciones de cada artista
-  versusSongsOption1?: Song[];
-  versusSongsOption2?: Song[];
   // Tracking de artistas por ronda (para distancia mínima)
   artistRoundHistory?: Map<string, number>; // artista -> última ronda en que apareció
 }

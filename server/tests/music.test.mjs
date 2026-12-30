@@ -1,0 +1,87 @@
+import test from 'node:test';
+test.beforeEach(t=>t.mock.method(axios,'head',async()=>({status:200,headers:{'content-type':'audio/mpeg'}})));
+import assert from 'node:assert/strict';
+import axios from 'axios';
+import {buildDeck,roomHistory} from '../dist/artistMode.js';
+import {validVersion,songKey} from '../dist/songRules.js';
+import {createRoom,startGame,resetGame,generateRound} from '../dist/gameManager.js';
+import {genreSongs} from '../dist/catalog.js';
+import {getTopGenres,searchGenres} from '../dist/deezer.js';
+
+test('Distingue palabras en títulos de etiquetas de versiones',()=>{
+  for(const title of ['Live Forever','I Live for You','Mix It Up','Cover Me','Sonata','Tema (2015 Remaster)',"Tema (Taylor's Version)"])assert.ok(validVersion(title),title);
+  for(const label of ['(DJ Remix)','[Mashup]','- Live at Wembley','(karaoke)','(Acoustic)','(Instrumental)','- Radio Edit','(En vivo)','(Club Mix)','(Sped Up)'])assert.ok(!validVersion('Tema '+label),label);
+  assert.ok(!validVersion('Tema','The Remixes'));
+  assert.ok(!validVersion('Tema','Disco','Live'));
+  assert.equal(songKey({artist:'A',name:'Tema'}),songKey({artist:'A',name:'Tema (2024 Remaster)'}));
+});
+
+test('Cuotas y redistribución para catálogos pequeños',()=>{
+ const tracks=Array.from({length:200},(_,i)=>({id:i+'',artist:'B',name:'n'+i,albumName:'a'+i%6}));
+ const deck=buildDeck({top:tracks.slice(0,50),albums:tracks.slice(50)},40,[]);
+ assert.deepEqual([10,25,50,200].map(n=>deck.filter(s=>Number(s.id)<n).length),[10,18,24,40]);
+ assert.equal(buildDeck({top:tracks.slice(0,5),albums:tracks.slice(50)},100,[]).length,100);
+});
+
+const config={mode:'save',selectionType:'genre',genre:'colombiano',songsPerRound:3,totalRounds:6};
+function track(i){return {id:10000+i,title:'Tema '+i,preview:'https://cdnt-preview.dzcdn.net/fake',rank:i,artist:{name:'Grupo '+(i%30)}}}
+function mockLists(url){
+  if(url.includes('/search/playlist'))return {data:{data:[22,23].map(id=>({id,title:'Fiesta Colombia',nb_tracks:90}))}};
+  if(url.includes('/playlist/')){
+    const data=Array.from({length:90},(_,i)=>track(i));
+    if(url.includes('/22/'))data.push({...track(91),artist:{name:'Solo en una lista'}});
+    return {data:{data}};
+  }
+}
+test('Colombiano aparece, rota artistas, sustituye una baja y mantiene 4 partidas por sala',async t=>{
+  assert.ok((await getTopGenres()).includes('colombiano'));
+  assert.ok((await searchGenres('colomb')).includes('colombiano'));
+  let missing=true;
+  t.mock.method(axios,'get',async(url,{params})=>{
+    const result=mockLists(url);if(result)return result;
+    if(missing){missing=false;return {data:{}}}
+    return {data:track(Number(url.split('/').at(-1))-10000)};
+  });
+  assert.equal((await genreSongs('colombiano',18)).length,90);
+  const room=createRoom('A','user',1);
+  for(let game=0;game<5;game++){
+    assert.ok(await startGame(room.id,config));
+    const played=new Set(),last=new Map();
+    for(let r=1;r<=6;r++){
+      const round=await generateRound(room.id);
+      assert.equal(round.songs.length,3);
+      for(const s of round.songs){
+        assert.ok(!played.has(s.id));played.add(s.id);
+        assert.ok(!last.has(s.artist)||r-last.get(s.artist)>=3);
+        last.set(s.artist,r);
+      }
+    }
+    resetGame(room.id);
+  }
+  assert.equal(roomHistory(room).length,4);
+  assert.equal(roomHistory(createRoom('B','other',1)).length,0);
+});
+
+test('Un fallo no consume canciones ni avanza la ronda. Reintentar recupera la sesión',async t=>{
+  let online=true;
+  t.mock.method(axios,'get',async url=>mockLists(url)??({data:online?track(Number(url.split('/').at(-1))-10000):{}}));
+  const room=createRoom('A','user',1);
+  assert.ok(await startGame(room.id,{...config,totalRounds:20,songsPerRound:6}));
+  assert.ok(room.catalogNotice);
+  assert.ok(await generateRound(room.id));
+  online=false;
+  assert.equal(await generateRound(room.id),null);
+  assert.equal(room.currentRound.roundNumber,1);
+  assert.equal(room.usedSongIds.size,6);
+  online=true;
+  assert.equal((await generateRound(room.id)).roundNumber,2);
+});
+test('la cabecera debe corresponder a una muestra válida y no seguir redirecciones',async t=>{
+  const {previewAvailable}=await import('../dist/catalog.js');
+  const url='https://cdnt-preview.dzcdn.net/fake';
+  assert.equal(await previewAvailable('https://example.org/fake'),false);
+  for(const [status,type,result] of [[200,'audio/mpeg',true],[403,'text/html',false],[200,'text/html',false],[302,'audio/mpeg',false]]){
+    axios.head.mock.mockImplementation(async()=>({status,headers:{'content-type':type}}));
+    assert.equal(await previewAvailable(url),result);
+  }
+});

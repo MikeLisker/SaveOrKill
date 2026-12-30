@@ -1,3 +1,5 @@
+import {musicMetadata} from './musicMetadata.js';
+import {validVersion} from './songRules.js';
 import type {Fact} from './musicHistory.js';
 import {releaseKey} from './factRotation.js';
 import { fisherYatesShuffle } from './shuffle.js';
@@ -8,13 +10,13 @@ import type { Song } from './types.js';
 type Metadata = { data: { data: any[] } };
 const pending = new Map<string, Promise<Metadata>>();
 const catalog = new Map<string, { expires: number; value: Metadata }>();
-async function metadata(url: string, options: {params?: Record<string, unknown>} = {}): Promise<Metadata> {
+export async function metadata(url: string, options: {params?: Record<string, unknown>} = {}): Promise<Metadata> {
   const key = url + JSON.stringify(options.params);
   const hit = catalog.get(key);
   if (hit && hit.expires > Date.now()) return hit.value;
   const running = pending.get(key);
   if (running) return running;
-  const request = axios.get(url, { ...options, timeout: 6000 }).then(({data}) => {
+  const request = musicMetadata(url, { ...options, timeout: 6000 }).then(({data}) => {
     if (data?.error) console.warn('[Deezer]', data.error.code, data.error.type);
     const value = { data: { data: Array.isArray(data?.data) ? data.data : [] } };
     if (value.data.data.length) {
@@ -67,7 +69,7 @@ export function calculateMatchScore(requested: string, returned: string): number
 }
 
 function normalizeName(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]/g, '').trim();
+  return name.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[^\p{L}\p{N}]/gu,'');
 }
 
 export function artistMatchesSelection(selectedArtist: string, actualArtist: string): boolean {
@@ -101,23 +103,6 @@ export function artistMatchesSelection(selectedArtist: string, actualArtist: str
 }
 
 
-const TITLE_BLOCKLIST = [
-  'remix', 'remaster', 'remastered', 'live', 'edit', 'radio edit', 'extended',
-  'version', 'mix', 'karaoke', 'instrumental', 'sped up', 'slowed', 'nightcore',
-  'rework', 'bootleg', 'cover', 'demo', 'track by track'
-];
-
-
-function shouldRejectTitle(title: string): boolean {
-  const normalized = title.toLowerCase();
-
-  if (TITLE_BLOCKLIST.some(word => normalized.includes(word))) {
-    return true;
-  }
-
-  return false;
-}
-
 function normalizeSongIdentity(name: string, artist: string): string {
   const cleanName = name
     .toLowerCase()
@@ -139,19 +124,6 @@ function normalizeSongIdentity(name: string, artist: string): string {
   return `${cleanName}::${cleanArtist}`;
 }
 
-function dedupeByIdentity(songs: Song[]): Song[] {
-  const seen = new Set<string>();
-  const output: Song[] = [];
-  for (const song of songs) {
-    const key = normalizeSongIdentity(song.name, song.artist);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    output.push(song);
-  }
-  return output;
-}
-
-// ALIASING: Artistas que tienen variaciones de nombre en Deezer
 const ARTIST_NAME_ALIASES: { [key: string]: string[] } = {
   'The Beatles': ['The Beatles', 'Beatles', 'The Fab Four'],
   'The Rolling Stones': ['The Rolling Stones', 'Rolling Stones', 'The Stones'],
@@ -608,7 +580,7 @@ const GENRE_ARTISTS: { [key: string]: string[] } = {
 // Mapeo de géneros a IDs de Deezer (solo como referencia, no se usa)
 
 // Mapeo de años a IDs de playlist en Deezer
-const yearPlaylistMap: Record<number, string> = {
+export const yearPlaylistMap: Record<number, string> = {
   1960: '15049579303',
   1961: '15049606603',
   1962: '15049668783',
@@ -677,188 +649,6 @@ const yearPlaylistMap: Record<number, string> = {
   2025: '15051365383',
 };
 
-// Función para obtener TODAS las canciones de un artista desde TODOS sus álbumes
-// Con un pool de 150 canciones aleatorias, deduplicadas, filtradas y shuffled en cada partida
-/**
- * Obtiene canciones de un artista - primero muestrea álbumes,
- * y solo usa top tracks como fallback si falta material.
- */
-async function getArtistTracksHybrid(artistId: number, artistName: string, limit: number = 75): Promise<Song[]> {
-  try {
-    console.log(`\n  [ÁLBUMES] Muestreando catálogo por álbum (limit: ${limit})...`);
-
-    const albumTracks = await getAllTracksFromArtistAlbums(artistId, artistName, limit);
-
-    if (albumTracks.length >= limit) {
-      console.log(`  ✓ RESULTADO: ${albumTracks.length} canciones desde álbumes`);
-      return albumTracks.slice(0, limit);
-    }
-
-    console.log(`  ⚠️ Álbumes insuficientes (${albumTracks.length} < ${limit}). Usando top tracks como respaldo...`);
-
-    const topTracksResponse = await metadata(`${DEEZER_API}/artist/${artistId}/top`, {
-      params: { limit: Math.max(75, limit) }
-    });
-
-    const topTracks: Song[] = [];
-    if (topTracksResponse.data.data) {
-      for (const track of topTracksResponse.data.data) {
-        if (!track.preview) continue;
-        if (shouldRejectTitle(track.title)) continue;
-        if (!artistMatchesSelection(artistName, track.artist?.name || '')) continue;
-
-        topTracks.push({
-          id: track.id.toString(),
-          name: track.title,
-          artist: track.artist.name,
-          previewUrl: track.preview,
-          albumArt: track.album?.cover_big || track.album?.cover_medium || track.album?.cover || '',
-          spotifyUrl: track.link || '',
-          isrc: track.isrc,
-          albumName: track.album?.title,
-        });
-      }
-    }
-
-    const combined = dedupeByIdentity([...albumTracks, ...topTracks]);
-    const shuffled = fisherYatesShuffle(combined);
-
-    console.log(`  ✓ RESULTADO: ${shuffled.length} canciones (álbumes + fallback)`);
-    return shuffled.slice(0, limit);
-    
-  } catch (error) {
-    console.error('  Error in getArtistTracksHybrid:', error);
-    return await getAllTracksFromArtistAlbums(artistId, artistName, limit);
-  }
-}
-
-async function getAllTracksFromArtistAlbums(artistId: number, artistName: string, limit: number = 50): Promise<Song[]> {
-  try {
-    console.log(`\n=== NUEVA PARTIDA - Artist ID: ${artistId} ===`);
-    
-    // Paso 1: Obtener TODOS los álbumes del artista
-    const albumsResponse = await metadata(`${DEEZER_API}/artist/${artistId}/albums`, {
-      params: { limit: 100 }
-    });
-
-    if (!albumsResponse.data.data || albumsResponse.data.data.length === 0) {
-      console.log(`No albums found for artist ID: ${artistId}`);
-      return [];
-    }
-
-    const albums = fisherYatesShuffle<any>(albumsResponse.data.data);
-    console.log(`✓ Found ${albums.length} albums for artist`);
-
-    // Paso 2: Tomar una muestra pequeña de cada álbum para cubrir más catálogo.
-    const allCandidates: Song[] = [];
-    const songsPerAlbum = Math.max(1, Math.min(3, Math.ceil(Math.max(150, limit) / Math.max(albums.length, 1))));
-    console.log(`✓ Sampling up to ${songsPerAlbum} songs per album`);
-
-    const sampleAlbum = async (album: any) => {
-      try {
-        const tracksResponse = await metadata(`${DEEZER_API}/album/${album.id}/tracks`, {
-          params: { limit: 100 }
-        });
-
-        if (tracksResponse.data.data) {
-          const albumTracks = tracksResponse.data.data
-            .filter((track: any) => track.preview)
-            .filter((track: any) => !shouldRejectTitle(track.title))
-            .filter((track: any) => artistMatchesSelection(artistName, track.artist?.name || ''))
-            .map((track: any) => ({
-              id: track.id.toString(),
-              name: track.title,
-              artist: track.artist.name,
-              previewUrl: track.preview,
-              albumArt: album?.cover_big || album?.cover_medium || album?.cover || track.album?.cover_big || '',
-              spotifyUrl: track.link || '',
-          isrc: track.isrc,
-              albumName: album?.title,
-            }));
-
-          const shuffledAlbumTracks:Song[] = fisherYatesShuffle(albumTracks);
-          allCandidates.push(...shuffledAlbumTracks.slice(0, songsPerAlbum));
-        }
-      } catch (e) {
-        console.error(`Error fetching album ${album.id}:`, e);
-      }
-    };
-
-    // Orden aleatorio de discos, misma cuota por disco. Evita consultar el resto
-    // de la discografía cuando ya hay suficientes candidatas para este artista.
-    let unique: Song[] = [];
-    for (let i = 0; i < albums.length && unique.length < limit;) {
-      const batch = Math.min(8, Math.max(3, Math.ceil((limit - unique.length) / songsPerAlbum)));
-      await Promise.all(albums.slice(i, i + batch).map(sampleAlbum));
-      i += batch;
-      unique = dedupeByIdentity(allCandidates);
-    }
-    return fisherYatesShuffle(unique).slice(0, limit);
-  } catch (error) {
-    console.error('Error in getAllTracksFromArtistAlbums:', error);
-    return [];
-  }
-}
-
-export async function searchByArtist(artistName: string, limit: number = 50): Promise<Song[]> {
-  try {
-    console.log(`[searchByArtist] Searching: ${artistName}`);
-    
-    // Buscar artista - revisar más resultados para encontrar mejor match
-    const artistSearch = await metadata(`${DEEZER_API}/search/artist`, {
-      params: {
-        q: artistName,
-        limit: 50  // Aumentado a 50 para evaluar múltiples opciones
-      }
-    });
-
-    if (!artistSearch.data.data || artistSearch.data.data.length === 0) {
-      console.log(`[searchByArtist] ❌ No results for: ${artistName}`);
-      return [];
-    }
-
-
-    const artistsByFollowers = [...artistSearch.data.data].sort((a: any, b: any) => {
-      return (b.nb_fan || 0) - (a.nb_fan || 0);
-    });
-
-    let bestArtist = null;
-    let bestScore = -1;
-
-    // MÁS ESTRICTO: Búsqueda de artista específica - threshold 0.85 (match muy exacto)
-    for (const candidate of artistsByFollowers) {
-      const score = calculateMatchScore(artistName, candidate.name);
-      if (score >= 0.85) {
-        bestArtist = candidate;
-        bestScore = score;
-        break;  // Toma el primero que cumpla (máximo followers en ese rango)
-      }
-    }
-
-    if (!bestArtist) {
-      console.log(`[searchByArtist] ❌ No matches found for: ${artistName}`);
-      return [];
-    }
-
-    console.log(`[searchByArtist] ✓ Best match: "${bestArtist.name}" (followers: ${bestArtist.nb_fan || 0}, score: ${bestScore.toFixed(2)})`);
-
-    // Obtener un pool más amplio: top tracks + canciones de álbumes.
-    // Esto evita que el juego se quede siempre en el mismo top 50.
-    const songs = await getArtistTracksHybrid(bestArtist.id, bestArtist.name, limit);
-
-    if (!songs.length) {
-      console.log(`[searchByArtist] ❌ No tracks found for: ${bestArtist.name}`);
-      return [];
-    }
-
-    console.log(`[searchByArtist] ✓ Got ${songs.length} tracks from "${bestArtist.name}" using hybrid catalog`);
-    return songs;
-  } catch (error) {
-    console.error('Error in searchByArtist:', error);
-    return [];
-  }
-}
-
 const GENRE_TOP = 20;
 
 // Aceptamos remasterizaciones de la grabación original. Las etiquetas de
@@ -871,7 +661,7 @@ async function genreTop(id: number, artist: string): Promise<Song[]> {
   for (const [index, track] of data.data.slice(0, GENRE_TOP).entries()) {
     if (!track?.id || !track.title || !track.preview?.trim()) continue;
     if (!artistMatchesSelection(artist, track.artist?.name ?? '')) continue;
-    if (variant.test(track.title) || /\b(?:remix|karaoke|bootleg)\b/i.test(track.title)) continue;
+    if (!validVersion(track.title,track.album?.title,track.title_version) || variant.test(track.title) || /\b(?:remix|karaoke|bootleg)\b/i.test(track.title)) continue;
     songs.push({
       id:String(track.id), name:track.title, artist:track.artist.name,
       previewUrl:track.preview, genrePosition:index + 1,
@@ -981,103 +771,6 @@ export async function searchByGenre(genre: string, limit: number = 2000): Promis
   }
 }
 
-/**
- * VERSUS GENRE MODE: Select random artists and get 1 random track from their top 10
- * Ensures no artist appears twice in a single game
- */
-export async function searchGenreForVersus(genre: string, songCount: number = 20): Promise<Song[]> {
-  try {
-    console.log(`[VERSUS MODE] Fetching ${songCount} songs from ${genre} (1 per random artist)`);
-
-    const genreKey = genre.toLowerCase();
-    let genreArtists = GENRE_ARTISTS[genreKey];
-    
-    if (!genreArtists) {
-      const altKey1 = genreKey.replace(/-/g, ' ');
-      const altKey2 = genreKey.replace(/ /g, '-');
-      genreArtists = GENRE_ARTISTS[altKey1] || GENRE_ARTISTS[altKey2];
-    }
-
-    if (!genreArtists || genreArtists.length === 0) {
-      console.error(`[VERSUS MODE] No artists found for genre: ${genre}`);
-      return [];
-    }
-
-    // Limit to MAX_ARTISTS_PER_GENRE
-    const availableArtists = genreArtists.slice(0, MAX_ARTISTS_PER_GENRE);
-    const artistsToSelect = Math.min(songCount, availableArtists.length);
-    
-    // Shuffle and select random artists
-    const shuffledArtists = fisherYatesShuffle([...availableArtists]).slice(0, artistsToSelect);
-    console.log(`[VERSUS MODE] Selected ${shuffledArtists.length} random artists`);
-
-    const versusSongs: Song[] = [];
-    const seen = new Set<string>();
-
-    for (const artistName of shuffledArtists) {
-      try {
-        // Buscar artista - revisar más resultados para encontrar mejor match
-        const artistSearch = await metadata(`${DEEZER_API}/search/artist`, {
-          params: {
-            q: artistName,
-            limit: 50
-          }
-        });
-
-        if (!artistSearch.data.data || artistSearch.data.data.length === 0) {
-          console.warn(`[VERSUS MODE] ✗ ${artistName}: No results`);
-          continue;
-        }
-
-
-        const artistsByFollowers = [...artistSearch.data.data].sort((a: any, b: any) => {
-          return (b.nb_fan || 0) - (a.nb_fan || 0);
-        });
-
-        const bestArtist = artistsByFollowers.find(candidate =>
-          calculateMatchScore(artistName, candidate.name) >= 0.80);
-        if (!bestArtist) {
-          console.warn(`[VERSUS MODE] ✗ Artist not found: ${artistName} (threshold: 0.80)`);
-          continue;
-        }
-
-        const artistTracks = await getArtistTracksHybrid(bestArtist.id, bestArtist.name, 10);
-
-        if (!artistTracks.length) {
-          console.warn(`[VERSUS MODE] ✗ No tracks for artist: ${bestArtist.name}`);
-          continue;
-        }
-
-        // Randomly select 1 from the hybrid artist pool
-        const randomTrackData = artistTracks[Math.floor(Math.random() * artistTracks.length)];
-        
-        // Check for duplicates using song ID
-        const trackId = randomTrackData.id.toString();
-        if (seen.has(trackId)) {
-          console.log(`[VERSUS MODE] ⊘ Skipped duplicate: ${bestArtist.name} - ${randomTrackData.name}`);
-          continue;
-        }
-
-        const song: Song = randomTrackData;
-        
-        seen.add(trackId);
-        versusSongs.push(song);
-        console.log(`[VERSUS MODE] ✓ Added 1/10 from ${bestArtist.name}: "${song.name}"`);
-
-      } catch (error) {
-        console.error(`[VERSUS MODE] Error with artist "${artistName}":`, error);
-        continue;
-      }
-    }
-
-    console.log(`[VERSUS MODE] ✅ Loaded ${versusSongs.length} songs from unique artists`);
-    return versusSongs;
-  } catch (error) {
-    console.error('[VERSUS MODE] Error in searchGenreForVersus:', error);
-    return [];
-  }
-}
-
 async function playlistSongs(year: number, limit: number): Promise<Song[]> {
   const playlist = yearPlaylistMap[year];
   if (!playlist) return [];
@@ -1097,7 +790,7 @@ async function playlistSongs(year: number, limit: number): Promise<Song[]> {
 
 // Las listas anuales del juego incluyen hasta treinta canciones.
 export async function searchByYear(year: number, _limit: number = 30): Promise<Song[]> {
-  return playlistSongs(year, 30);
+  return playlistSongs(year, Math.max(100,_limit));
 }
 
 export async function searchByDecade(startYear: number, endYear: number, limit: number = 50): Promise<Song[]> {
@@ -1248,7 +941,7 @@ export async function searchArtists(query: string, limit: number = 10): Promise<
 
 export async function getTopGenres(limit: number = 20): Promise<string[]> {
   // Obtener solo los géneros que están en GENRE_ARTISTS
-  const genres = Object.keys(GENRE_ARTISTS);
+  const genres = ['colombiano',...Object.keys(GENRE_ARTISTS)];
   console.log(`Returning ${Math.min(genres.length, limit)} genres from GENRE_ARTISTS`);
   return genres.slice(0, limit);
 }
@@ -1262,7 +955,7 @@ export async function searchGenres(query: string): Promise<string[]> {
   console.log(`Searching genres for query: ${query}`);
   
   // Filtrar géneros según la búsqueda
-  const genres = Object.keys(GENRE_ARTISTS)
+  const genres = ['colombiano',...Object.keys(GENRE_ARTISTS)]
     .filter((g: string) => g.includes(query.toLowerCase()));
   
   console.log(`Found ${genres.length} genres matching "${query}"`);

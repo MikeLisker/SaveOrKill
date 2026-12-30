@@ -2,7 +2,7 @@ import axios from 'axios';
 import type {Fact, Topic} from './musicHistory.js';
 
 const pages:Record<string,string>={
-  reggaeton:'Reguetón', 'hip-hop':'Hip hop (música)', pop:'Pop (música)', 'r&b':'Rhythm and blues',
+  colombiano:'Música de Colombia', reggaeton:'Reguetón', 'hip-hop':'Hip hop (música)', pop:'Pop (música)', 'r&b':'Rhythm and blues',
   electronic:'Música electrónica',dance:'Música dance',edm:'Música electrónica de baile',
   indie:'Música independiente',alternative:'Rock alternativo',classical:'Música clásica',
   metal:'Heavy metal',folk:'Música folk',disco:'Música disco',salsa:'Salsa (género musical)',

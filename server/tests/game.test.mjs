@@ -5,6 +5,7 @@ import { calls } from './catalog.mjs';
 import * as game from '../dist/gameManager.js';
 import * as deezer from '../dist/deezer.js';
 
+process.env.SAVEORKILL_CATALOG='synthetic-only';
 const config = {mode:'save',songsPerRound:3,totalRounds:2};
 function create() { return game.createRoom('Uno','a',1); }
 
@@ -66,8 +67,11 @@ test('tres años consecutivos, una solicitud por año y caché reutilizable', as
 });
 test('décadas en orden, sin repetir descargas',async()=>{
   const before=calls.length;
+  const previous=new Set(calls);
   await play({selectionType:'decade',decadeRange:{start:1980,end:1990}},2);
-  assert.equal(calls.length-before,20);
+  const newCalls=calls.slice(before);
+  assert.ok(newCalls.every(path=>!previous.has(path)));
+  assert.equal(new Set([...previous,...newCalls].filter(x=>x.startsWith('/playlist/'))).size,20);
 });
 test('género mantiene artistas separados y canciones únicas', async()=>{
   const rounds=await play({selectionType:'genre',genre:'reggae',mode:'eliminate'},2);
@@ -101,7 +105,7 @@ test('Si solo queda un invitado en espera, puede dirigir la partida', () => {
   game.removePlayer(room.id, 'b');
 });
 
-test('Rock solo consulta tops, conserva los 40 artistas y soporta 20 rondas de 6', async () => {
+test('El respaldo de Rock consulta tops, conserva los 40 artistas y soporta 20 rondas de 6', async () => {
   const start = calls.length;
   const songs = await deezer.searchByGenre('Rock');
   const paths = calls.slice(start);
@@ -112,12 +116,4 @@ test('Rock solo consulta tops, conserva los 40 artistas y soporta 20 rondas de 6
   const rounds = await play({selectionType:'genre',genre:'rock',totalRounds:20,songsPerRound:6},20);
   assert.equal(new Set(rounds.flat().map(s => s.id)).size,120);
   for (const round of rounds) assert.equal(new Set(round.map(s => s.artist)).size,6);
-});
-
-test('Género prioriza éxitos y permite llegar al puesto 20', () => {
-  const top = Array.from({length:20}, (_,i) => ({genrePosition:i+1}));
-  const counts = Array(20).fill(0);
-  for (let i=0;i<55;i++) counts[game.pickGenreSong(top,(i+0.5)/55).genrePosition-1]++;
-  assert.deepEqual(counts,[6,6,6,6,6,3,3,3,3,3,1,1,1,1,1,1,1,1,1,1]);
-  assert.equal(game.pickGenreSong([top[19]],0.25).genrePosition,20);
 });

@@ -9,6 +9,7 @@ axios.get = async (url, {params = {}} = {}) => {
   if (!url.startsWith('https://api.deezer.com/')) throw new Error('Proveedor desactivado en pruebas');
   const id = path.split('/')[2];
   const rows = data => ({data: {data}});
+  if(path==='/search/playlist')return rows([]);
   if (path === '/search/artist') {
     const name = params.q;
     if (!artists.has(name)) artists.set(name, {name,id:artists.size+1});
