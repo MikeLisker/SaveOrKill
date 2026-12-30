@@ -23,10 +23,18 @@ npm run qa:music -- decade 1980 1 3 4
 
 Los argumentos son modo, selección, partidas en la misma sala, rondas y canciones por ronda. Usa dos selecciones entre comillas separadas por una barra vertical para Versus. En Año y Década se avanza un periodo por ronda. Los diagnósticos consultan metadatos y cabeceras, sin reproducir audio. No tienen ruta web.
 
-- firstMs mide la preparación hasta la primera ronda. elapsedMs incluye todas las rondas seguidas sin escuchar ni votar.
+- firstMs mide la preparación de todas las rondas antes de iniciar. elapsedMs incluye todas las rondas seguidas sin escuchar ni votar.
 - close cuenta repeticiones del artista principal antes de tres rondas. La separación es preferente y se relaja cuando escasean alternativas.
-- overlaps compara con la partida anterior. La selección resta peso según las últimas cuatro partidas de esa sala. Al cerrar la sala se pierde la memoria.
-- distribution muestra tramos de popularidad en Género y Década, y los grupos 1–10, 11–25, 26–50 y álbumes en Artista. Año sortea sin cuotas de popularidad.
+- overlaps compara con la partida anterior. La selección resta peso según las últimas cuatro partidas de esa selección en la sala, incluso si hubo partidas de otros géneros entre ellas. Al cerrar la sala se pierde la memoria.
+- distribution muestra tramos de popularidad en Género y Década, y los grupos 1–10, 11–25, 26–50 y álbumes en Artista. Año sortea sin cuotas de popularidad y favorece las listas manuales.
+
+## Validación
+
+Las 100 referencias por año son candidatas. Después de regenerarlas, actualiza el índice con node audit-years.mjs ruta/al/all.json. Usa el [historial semanal del Hot 100](https://github.com/mhollingshead/billboard-hot-100) en formato all.json. El índice local solo conserva el primer año encontrado para coincidencias del catálogo. Repite la auditoría con npm run qa:music -- audit.
+
+Una aparición en listas anterior al año objetivo descarta el tema. La fecha del proveedor también se comprueba durante la preparación. La fecha de una edición y la primera aparición en listas pueden diferir del estreno original. En Género se combinan listas, créditos y etiquetas del álbum, que pueden ser ambiguas.
+
+En la carga se valida el conjunto de rondas y se conserva el resto de candidatos para reemplazos. Las rondas futuras próximas renuevan enlaces que estén por vencer en segundo plano. La memoria solo registra rondas efectivamente enviadas.
 
 ## Regenerar listas anuales
 
@@ -42,6 +50,6 @@ Para probar el juego solo en este equipo, compila también client sin VITE_SERVE
 
 ```powershell
 $env:LOCAL_ONLY='1'
-$env:PORT='3037'
+$env:PORT='3038'
 npm start
 ```

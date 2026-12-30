@@ -25,7 +25,7 @@ axios.get = async (url, {params = {}} = {}) => {
   }
   const performer = artist ?? owners.get(id) ?? {name:'Grupo '+id};
   return rows(Array.from({length:Math.min(params.limit,24)},(_,i)=>({
-    id:id+'-'+i, title:'Tema '+id+' '+i, artist:performer, preview:'/test-silence.wav',
+    id:id+'-'+i, title:'Tema '+id+' '+i, artist:path.startsWith('/playlist/')?{name:performer.name+' '+i}:performer, preview:'/test-silence.wav',
     album:{cover:'/Logo/Logo.svg'},link:''
   })));
 };

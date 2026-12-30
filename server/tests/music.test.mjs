@@ -62,7 +62,7 @@ test('Colombiano aparece, rota artistas, sustituye una baja y mantiene 4 partida
   assert.equal(roomHistory(createRoom('B','other',1)).length,0);
 });
 
-test('Un fallo no consume canciones ni avanza la ronda. Reintentar recupera la sesión',async t=>{
+test('Al terminar la carga no requiere red para avanzar y solo registra lo jugado',async t=>{
   let online=true;
   t.mock.method(axios,'get',async url=>mockLists(url)??({data:online?track(Number(url.split('/').at(-1))-10000):{}}));
   const room=createRoom('A','user',1);
@@ -70,11 +70,11 @@ test('Un fallo no consume canciones ni avanza la ronda. Reintentar recupera la s
   assert.ok(room.catalogNotice);
   assert.ok(await generateRound(room.id));
   online=false;
-  assert.equal(await generateRound(room.id),null);
-  assert.equal(room.currentRound.roundNumber,1);
+  const calls=axios.get.mock.callCount();
   assert.equal(room.usedSongIds.size,6);
-  online=true;
   assert.equal((await generateRound(room.id)).roundNumber,2);
+  assert.equal(axios.get.mock.callCount(),calls);
+  assert.equal(room.usedSongIds.size,12);
 });
 test('la cabecera debe corresponder a una muestra válida y no seguir redirecciones',async t=>{
   const {previewAvailable}=await import('../dist/catalog.js');

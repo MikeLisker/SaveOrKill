@@ -18,7 +18,7 @@ export async function metadata(url: string, options: {params?: Record<string, un
   if (running) return running;
   const request = musicMetadata(url, { ...options, timeout: 6000 }).then(({data}) => {
     if (data?.error) console.warn('[Deezer]', data.error.code, data.error.type);
-    const value = { data: { data: Array.isArray(data?.data) ? data.data : [] } };
+    const value = { data: { data: Array.isArray(data?.data) ? data.data : (data?.genres?.data??[]) } };
     if (value.data.data.length) {
       if (catalog.size >= 512) catalog.delete(catalog.keys().next().value!);
       catalog.set(key, {expires: Date.now() + 300000, value});
@@ -167,7 +167,7 @@ const ARTIST_NAME_ALIASES: { [key: string]: string[] } = {
   'The Beach Boys': ['The Beach Boys', 'Beach Boys', 'Beach Boys The']
 };
 
-const GENRE_ARTISTS: { [key: string]: string[] } = {
+export const GENRE_ARTISTS: { [key: string]: string[] } = {
   'reggae': [
         'Bob Marley', 'Peter Tosh', 'Burning Spear', 'Jimmy Cliff', 'Steel Pulse', 
         'Black Uhuru', 'Bunny Wailer', 'Gregory Isaacs', 'Dennis Brown', 'Toots and the Maytals',

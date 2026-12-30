@@ -1,4 +1,8 @@
 export interface Song {
+  selectionGenre?:string;
+  sources?:number;
+  artistSources?:number;
+  manual?:boolean;
   rank?:number;
   tier?:number;
   credits?:string[];

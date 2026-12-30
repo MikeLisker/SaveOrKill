@@ -795,3 +795,31 @@ body { padding-top: calc(var(--header-h) + var(--header-offset) + env(safe-area-
 @keyframes cover-enter {from{opacity:0;transform:translateY(.6rem) scale(.94)}}
 @keyframes drop-cover {to{opacity:0;transform:translateY(1.8rem) scale(.84) rotate(4deg)}}
 @keyframes cover-exit {to{opacity:0}}
+
+/* Repetición y voto comparten la misma cuadrícula. */
+@media (orientation:landscape) {
+  .songs-wrap .songs-grid-count-4 { --cols:4; }
+  .songs-wrap .songs-voting-grid:is(.songs-grid-count-5,.songs-grid-count-6) {
+    --cols:6;
+    --cover:clamp(76px,calc(45 * var(--unit-height) - 232px),18rem);
+    max-width:min(94vw,calc(3 * var(--cover) + 12rem));
+    gap:clamp(10px,1.6vh,28px) clamp(10px,2vw,44px);
+  }
+  .songs-wrap :is(.songs-grid-count-5,.songs-grid-count-6) > .song-slot {grid-column:span 2;}
+  .songs-wrap .songs-grid-count-5 > .song-slot:nth-child(4) {grid-column:2 / span 2;}
+}
+@media (orientation:landscape) and (max-height:780px) {
+  .songs-wrap .songs-voting-grid:is(.songs-grid-count-5,.songs-grid-count-6) {
+    --cover:clamp(70px,calc(37 * var(--unit-height) - 135px),154px);
+    row-gap:10px;
+  }
+  .songs-wrap :is(.songs-grid-count-5,.songs-grid-count-6) .song-card h3 {font-size:.86rem;}
+}
+@media (min-aspect-ratio: 21/10) and (min-width: 1550px) {
+  .songs-wrap .songs-voting-grid:is(.songs-grid-count-5,.songs-grid-count-6) {
+    --cover:min(13vw,calc(31 * var(--unit-height)));
+    max-width:min(94vw,118rem);
+  }
+  .songs-wrap .songs-voting-grid.songs-grid-count-5 {--cols:5;max-width:min(85vw,100rem);}
+  .songs-wrap .songs-voting-grid:is(.songs-grid-count-5,.songs-grid-count-6) > .song-slot:nth-child(n) {grid-column:auto;}
+}

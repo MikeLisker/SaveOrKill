@@ -1,19 +1,24 @@
 // Diagnóstico de desarrollo: no crea un servidor ni carga archivos de audio.
 import {createRoom,startGame,generateRound,resetGame,removePlayer} from './dist/gameManager.js';
+import {chartYear} from './dist/classification.js';
 import {keys,clean,validVersion} from './dist/songRules.js';
 import {readFileSync,existsSync} from 'node:fs';
 import axios from 'axios';
 const [mode='audit',value='rock',repeat='1',rounds='3',size='3']=process.argv.slice(2);
 if(mode==='audit'){
-  let total=0;
+  let total=0,older=0,same=0,unknown=0;
   for(let y=1960;y<=2025;y++){
     const file=new URL('./data/years/'+y+'.json',import.meta.url);
     const rows=existsSync(file)?JSON.parse(readFileSync(file,'utf8')):[];
     if(rows.length<100) console.warn('Revisar',y,rows.length);
     if(!rows.length || rows.some(s=>!Object.keys(s.refs).length || !validVersion(s.name)))process.exitCode=1;
     total+=rows.length;
+    for(const row of rows){
+      const first=chartYear(row);
+      if(!first)unknown++;else if(first<y)older++;else if(first===y)same++;
+    }
   }
-  console.log('Referencias anuales:',total);
+  console.log({total,older,same,unknown,later:total-older-same-unknown});
 }else if(mode==='simulate'){
   // Solo datos inventados, sin solicitudes salientes. Ejercicio de salas repetidas.
   const games=Number(value==='rock'?100:value);

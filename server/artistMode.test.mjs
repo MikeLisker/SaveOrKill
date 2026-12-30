@@ -27,7 +27,7 @@ test('el historial penaliza sin excluir y pierde peso progresivamente', () => {
   };
   assert.equal(pick([]),'T0');
   assert.equal(pick([played]),'T1');
-  assert.equal(pick([new Set(),new Set(),new Set(),played]),'T0');
+  assert.equal(pick([new Set(),new Set(),new Set(),played]),'T1');
   assert.equal(buildDeck(catalog,2,[played]).length,2);
 });
 

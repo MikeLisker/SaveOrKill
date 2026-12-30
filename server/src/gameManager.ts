@@ -37,6 +37,7 @@ export function createRoom(playerName: string, playerId: string, playerAvatar: n
   
   rooms.set(roomId, room);
   expiry.set(roomId, setTimeout(() => {
+    clearPlan(room);
     rooms.delete(roomId);
     expiry.delete(roomId);
   }, 4 * 60 * 60 * 1000).unref()); // 4 horas
@@ -85,6 +86,7 @@ export function removePlayer(roomId: string, playerId: string): boolean {
   if (room.players.length === 0) {
     clearTimeout(expiry.get(roomId));
     expiry.delete(roomId);
+    clearPlan(room);
     rooms.delete(roomId);
   }
   
@@ -195,13 +197,13 @@ export function findAndMarkPlayerDisconnected(playerId: string): { roomId: strin
 
 // ============================================================
 // Mantener la apertura y el avance independientes del modo musical.
-export async function startGame(roomId:string,config:GameConfig):Promise<boolean>{
+export async function startGame(roomId:string,config:GameConfig,progress?:(done:number,total:number)=>void):Promise<boolean>{
   const room=rooms.get(roomId);
   if(!room || !room.players.length || room.isGameStarted)return false;
   room.gameConfig=config;
   room.isGameStarted=true;
   try{
-    if(await planGame(room,config))return true;
+    if(await planGame(room,config,progress))return true;
   }catch(error){console.warn('[Catálogo]',(error as Error).message)}
   if(room.gameConfig===config)resetGame(roomId);
   return false;
@@ -214,7 +216,7 @@ export async function generateRound(roomId:string):Promise<Round|null>{
   const roundNumber=(room.currentRound?.roundNumber??0)+1;
   if(roundNumber>room.totalRounds)return null;
   try{
-    const selection=await nextSongs(room,roundNumber);
+    const selection=nextSongs(room,roundNumber);
     if(!selection||rooms.get(roomId)!==room||room.gameConfig!==config)return null;
     const round:Round={roundNumber,songs:selection.songs,votes:[],isPaused:false,timerStarted:false,
       ...(config.selectionType==='year' && config.yearRange?{yearLabel:String(config.yearRange.start+roundNumber-1)}:{})};

@@ -392,7 +392,9 @@ io.on('connection', (socket) => {
     advancing.add(room);
     try {
       io.to(roomId).emit('game-loading', { loadedYears: 0, totalYears: 1 });
-      const success = await gameManager.startGame(roomId, config);
+      const success = await gameManager.startGame(roomId, config,(loadedYears,totalYears)=>{
+        io.to(roomId).emit('game-loading',{loadedYears,totalYears});
+      });
       const round = success ? await gameManager.generateRound(roomId) : null;
       if (gameManager.getRoom(roomId) !== room) return;
       if (round) {

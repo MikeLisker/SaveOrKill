@@ -15,9 +15,7 @@ export default function LoadingScreen({ progress }: LoadingScreenProps) {
 
     const interval = setInterval(() => {
       setFakeProgress(prev => {
-        if (prev < 30) return prev + Math.random() * 5;
-        if (prev < 60) return prev + Math.random() * 2;
-        if (prev < 90) return prev + Math.random() * 0.5;
+        if (prev < 10) return prev + Math.random() * 5;
         return prev;
       });
     }, 200);
@@ -26,7 +24,7 @@ export default function LoadingScreen({ progress }: LoadingScreenProps) {
   }, [realProgressReceived]);
 
   const percentage = realProgressReceived && progress && progress.total > 1
-    ? Math.min(Math.round((progress.loaded / progress.total) * 100), 100)
+    ? Math.min(Math.round(15 + (progress.loaded / progress.total) * 85), 100)
     : Math.min(Math.round(fakeProgress), 100);
 
   return (
@@ -65,7 +63,7 @@ export default function LoadingScreen({ progress }: LoadingScreenProps) {
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '0.5rem', fontSize: '0.8rem', opacity: 0.7 }}>
             <span>{percentage}%</span>
             {realProgressReceived && progress && progress.total > 1 && (
-              <span>{progress.loaded} / {progress.total} canciones</span>
+              <span>{progress.loaded} / {progress.total} rondas</span>
             )}
           </div>
         </div>

@@ -1,5 +1,5 @@
 import {musicMetadata} from './musicMetadata.js';
-import {songKey as identity,validVersion} from './songRules.js';
+import {clean,songKey as identity,validVersion} from './songRules.js';
 import { fisherYatesShuffle } from './shuffle.js';
 import axios from 'axios';
 import type { Room, Song } from './types.js';
@@ -119,7 +119,7 @@ export function buildDeck(catalog: Catalog, count: number, history: Set<string>[
   const albums=new Map<string,number>();
   const deck:Song[]=[];
   groups.forEach((group,i)=>{
-    const pool=group.map(song=>({song,rank:-Math.log(1-random())/recency(song,history)}));
+    const pool=group.map(song=>({song,rank:-Math.log(1-random())/Math.max(.000001,recency(song,history))}));
     const score=(p:typeof pool[number])=>p.rank*(1+.5*(albums.get(p.song.albumName??'')??0));
     for(let n=0;n<quota[i];n++){
       const best=pool.reduce((j,p,k)=>score(p)<score(pool[j])?k:j,0);
@@ -133,7 +133,7 @@ export function buildDeck(catalog: Catalog, count: number, history: Set<string>[
 
 export function recency(song:Song,history:Set<string>[]){
   const age=history.findIndex(game=>game.has(identity(song)) || !!song.isrc && game.has('isrc:'+song.isrc));
-  return [0.25,0.50,0.75,0.90][age]??1;
+  return [0,.05,.15,.40][age]??1;
 }
 
 export function roomHistory(room:Room){return recent.get(room)??[]}
@@ -142,18 +142,32 @@ export async function artistDeck(room: Room, name: string, perRound: number, rou
   const catalog = await catalogFor(name, perRound*rounds);
   const available = catalog.top.length + catalog.albums.length;
   const count = Math.min(rounds, Math.floor(available / perRound)) * perRound;
-  const deck=buildDeck(catalog, count, roomHistory(room));
+  const deck=buildDeck(catalog, count, selectionHistory(room,'artist:'+clean(name)));
   const ids=new Set(deck.map(s=>s.id));
   const reserves=fisherYatesShuffle([...catalog.top,...catalog.albums].filter(s=>!ids.has(s.id)));
   return [...deck,...reserves];
 }
 
-export function rememberRound(room: Room, songs: Song[], first: boolean) {
-  const games = roomHistory(room);
-  if (first || !games.length) games.unshift(new Set());
-  for (const song of songs) {
-    games[0].add(identity(song));
-    if(song.isrc)games[0].add('isrc:'+song.isrc);
+const scoped=new WeakMap<Room,Map<string,Set<string>[]>>();
+export function selectionHistory(room:Room,key:string){return scoped.get(room)?.get(key)??[]}
+
+export function rememberRound(room: Room, songs: Song[], first: boolean, groups:Map<string,Song[]>=new Map()) {
+  const record=(history:Set<string>[],items:Song[],start:boolean)=>{
+    if(start||!history.length)history.unshift(new Set());
+    for(const s of items){
+      history[0].add(identity(s));
+      history[0].add('artist:'+clean(s.artist));
+      if(s.isrc)history[0].add('isrc:'+s.isrc);
+    }
+    return history.slice(0,4);
+  };
+  recent.set(room,record(roomHistory(room),songs,first));
+  const map=scoped.get(room)??new Map<string,Set<string>[]>();
+  for(const [key,items] of groups){
+    const history=record(map.get(key)??[],items,first||room.gameConfig?.selectionType==='year'||room.gameConfig?.selectionType==='decade');
+    map.delete(key);
+    map.set(key,history);
   }
-  recent.set(room, games.slice(0, 4));
+  while(map.size>160)map.delete(map.keys().next().value!);
+  scoped.set(room,map);
 }

@@ -1,3 +1,4 @@
+import {periodMatch,chartYear,genreMatch,supportsGenre} from './classification.js';
 import axios from 'axios';
 import type {Song} from './types.js';
 import {clean,songKey,unique,validVersion} from './songRules.js';
@@ -7,7 +8,7 @@ import {musicMetadata} from './musicMetadata.js';
 
 const base='https://api.deezer.com';
 const searches:Record<string,string[]>={
-  colombiano:['música colombiana','tropipop colombiano','salsa colombiana','rock colombiano','fiesta colombiana','Colombia vallenato','urbano colombiano','pop colombiano','Colombia tierra querida','cumbia colombiana','reggaeton colombiano','Colombia clásicos'],
+  colombiano:['folclor colombiano','cumbia colombiana','música andina colombiana','vallenato clásico colombiano','bambuco colombiano','porro colombiano','carranga colombiana','joropo colombiano','música tradicional colombiana','gaitas colombianas','tropical colombiano','bullerengue colombiano'],
   rock:['rock classics','rock hits','rock essentials'], popular:['música popular colombiana','popular colombiano'],
   'rock en espanol':['rock en español','rock latino'], electronic:['electronic hits','electrónica'],
   classical:['classical music','música clásica'],reggaeton:['reggaeton','reggaetón clásicos'],
@@ -38,12 +39,12 @@ export async function genreSongs(genre:string,needed:number):Promise<Song[]> {
     const names=key==='colombiano'?['colombia']:key==='popular'?['popular colombiana','popular colombiano']:key==='rock en espanol'?['rock en espanol','rock latino']:[key,clean(q.split(/ hits| classics/)[0])];
     return rows.filter(p=>{
       const title=clean(p.title??'');
-      return p.id && p.nb_tracks>=20 && (key!=='colombiano' || !/\b(?:latam|internacional|global|top 100|crossover)\b/.test(title)) && names.some(n=>n==='colombia'?title.includes(n):(' '+title+' ').includes(' '+n+' ')) &&
+      return p.id && p.nb_tracks>=20 && (key!=='colombiano' || !/\b(?:urbano|urbana|reggaeton|trap|tropipop|pop|rock|latam|internacional|global|top 100|crossover)\b/.test(title)) && names.some(n=>n==='colombia'?title.includes(n):(' '+title+' ').includes(' '+n+' ')) &&
         !/\b(tribute|karaoke|covers|remixes|nightcore|sped up|instrumental|lo fi)\b/.test(title);
     }).sort((a,b)=>(b.nb_fans||0)-(a.nb_fans||0));
   });
   const ids=new Set<number>();
-  const maxLists=key==='colombiano'?17:9;
+  const maxLists=key==='colombiano'?20:12;
   for(let i=0;i<25 && ids.size<maxLists;i++) for(const group of lists){
     if(group[i] && ids.size<maxLists)ids.add(group[i].id);
   }
@@ -65,16 +66,16 @@ export async function genreSongs(genre:string,needed:number):Promise<Song[]> {
     for(const name of performers)presence.set(name,(presence.get(name)??0)+1);
   }
   // Evitar que una única lista genérica introduzca éxitos internacionales.
-  const consensus=key==='colombiano' && pages.filter(page=>page.length).length>=2;
+  const consensus=['colombiano','reggaeton','vallenato'].includes(key);
   const candidates=unique([...rows.values()]
-    .filter(row=>!consensus || (presence.get(clean(row.song.artist))??0)>=2)
-    .sort((a,b)=>b.count-a.count || (b.song.rank??0)-(a.song.rank??0)).map(x=>x.song));
+    .filter(row=>!consensus || (presence.get(clean(row.song.artist))??0)>=2 || (key==='colombiano' && /bambuco|porro|cumbia|gaita|joropo|carranga|vallenato|folclor/.test(clean(row.song.albumName??''))))
+    .sort((a,b)=>b.count-a.count || (b.song.rank??0)-(a.song.rank??0)).map(x=>({...x.song,sources:x.count,artistSources:presence.get(clean(x.song.artist))})));
   // El catálogo de artistas anterior solo se activa si las listas no alcanzan.
   if(key!=='colombiano' && (candidates.length<needed || new Set(candidates.map(s=>clean(s.artist))).size<Math.min(needed,12))){
     const backup=await searchByGenre(genre);
     candidates.push(...unique(backup).sort((a,b)=>(a.genrePosition??20)-(b.genrePosition??20)));
   }
-  return unique(candidates).map((song,i,a)=>({...song,tier:i<a.length*.2?0:i<a.length*.5?1:2}));
+  return unique(candidates).filter(s=>supportsGenre(s,key)).map((song,i,a)=>({...song,selectionGenre:key,tier:i<a.length*.2?0:i<a.length*.5?1:2}));
 }
 
 type Entry={artist:string;name:string;refs:Record<string,string>};
@@ -83,11 +84,11 @@ function yearItems(year:number):Song[]{
     const dir=process.env.SAVEORKILL_CATALOG;
     const file=dir?dir+'/'+year+'.json':new URL('../data/years/'+year+'.json',import.meta.url);
     const items:Entry[]=JSON.parse(readFileSync(file,'utf8'));
-    return items.map(({artist,name,refs},i)=>{
+    return items.map(({artist,name,refs},i):Song=>{
       const ids=[...new Set([refs[yearPlaylistMap[year]],...Object.values(refs)].filter(x=>/^\d+$/.test(x)))];
-      return {id:ids[0],name,artist,releaseYear:year,tier:i<20?0:i<50?1:2,
+      return {id:ids[0],name,artist,manual:!!refs[yearPlaylistMap[year]],releaseYear:year,tier:i<20?0:i<50?1:2,
         references:ids,previewUrl:null,albumArt:'',spotifyUrl:''};
-    }).filter(x=>x.id);
+    }).filter(x=>x.id && (chartYear(x)??year)>=year);
   }catch{return []}
 }
 
@@ -127,8 +128,8 @@ export async function resolveTrack(song:Song):Promise<Song|undefined>{
         const {data}=await musicMetadata(base+'/track/'+id,{timeout:3200,maxContentLength:250000});
         if(data.error?.code===4)throw Error('Cuota');
         const track=convert(data);
-        if(track && track.id===id && songKey(track)===songKey(song) && await previewAvailable(track.previewUrl!)){
-          return {...track,releaseYear:song.releaseYear,tier:song.tier,genrePosition:song.genrePosition};
+        if(track && track.id===id && songKey(track)===songKey(song) && periodMatch(song,data.release_date) && await genreMatch(song,track,data.album?.id) && await previewAvailable(track.previewUrl!)){
+          return {...track,sources:song.sources,artistSources:song.artistSources,selectionGenre:song.selectionGenre,releaseYear:song.releaseYear,tier:song.tier,genrePosition:song.genrePosition};
         }
         break;
       }catch{
