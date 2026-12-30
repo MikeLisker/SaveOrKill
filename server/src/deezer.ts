@@ -1,5 +1,5 @@
 import {musicMetadata} from './musicMetadata.js';
-import {validVersion} from './songRules.js';
+import {validVersion,excludedRecording} from './songRules.js';
 import type {Fact} from './musicHistory.js';
 import {releaseKey} from './factRotation.js';
 import { fisherYatesShuffle } from './shuffle.js';
@@ -7,7 +7,7 @@ import axios from 'axios';
 import type { Song } from './types.js';
 
 // Sólo metadatos. Las muestras aleatorias se vuelven a elegir en cada partida.
-type Metadata = { data: { data: any[] } };
+type Metadata = { blocked:boolean; data: { data: any[] } };
 const pending = new Map<string, Promise<Metadata>>();
 const catalog = new Map<string, { expires: number; value: Metadata }>();
 export async function metadata(url: string, options: {params?: Record<string, unknown>} = {}): Promise<Metadata> {
@@ -18,7 +18,7 @@ export async function metadata(url: string, options: {params?: Record<string, un
   if (running) return running;
   const request = musicMetadata(url, { ...options, timeout: 6000 }).then(({data}) => {
     if (data?.error) console.warn('[Deezer]', data.error.code, data.error.type);
-    const value = { data: { data: Array.isArray(data?.data) ? data.data : (data?.genres?.data??[]) } };
+    const value = { blocked: /\/album\/\d+$/.test(url) && (!data || !!data.error || !data.genres || excludedRecording(data)), data: { data: Array.isArray(data?.data) ? data.data : (data?.genres?.data??[]) } };
     if (value.data.data.length) {
       if (catalog.size >= 512) catalog.delete(catalog.keys().next().value!);
       catalog.set(key, {expires: Date.now() + 300000, value});
@@ -661,7 +661,7 @@ async function genreTop(id: number, artist: string): Promise<Song[]> {
   for (const [index, track] of data.data.slice(0, GENRE_TOP).entries()) {
     if (!track?.id || !track.title || !track.preview?.trim()) continue;
     if (!artistMatchesSelection(artist, track.artist?.name ?? '')) continue;
-    if (!validVersion(track.title,track.album?.title,track.title_version) || variant.test(track.title) || /\b(?:remix|karaoke|bootleg)\b/i.test(track.title)) continue;
+    if (excludedRecording(track) || !validVersion(track.title,track.album?.title,track.title_version) || variant.test(track.title) || /\b(?:remix|karaoke|bootleg)\b/i.test(track.title)) continue;
     songs.push({
       id:String(track.id), name:track.title, artist:track.artist.name,
       previewUrl:track.preview, genrePosition:index + 1,
@@ -929,7 +929,7 @@ export async function searchArtists(query: string, limit: number = 10): Promise<
       return [];
     }
 
-    return response.data.data.map((artist: any) => ({
+    return response.data.data.filter((artist:any)=>!excludedRecording(artist)).map((artist: any) => ({
       name: artist.name,
       image: artist.picture_medium || artist.picture || artist.picture_small || ''
     }));

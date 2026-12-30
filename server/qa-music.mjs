@@ -25,9 +25,12 @@ if(mode==='audit'){
   if(!Number.isInteger(games)||games<1||games>1000)throw Error('Usa 1 a 1000 partidas');
   const room=createRoom('QA','local',1);
   const config={selectionType:'genre',mode:'save',genre:'rock',songsPerRound:3,totalRounds:10};
-  const tracks=Array.from({length:420},(_,i)=>({id:'mock-'+i,artist:{name:'Artista '+(i%42)},rank:420-i,
-    title:'Tema '+i,preview:'synthetic'}));
+  const tracks=Array.from({length:420},(_,i)=>({id:10000+i,album:{id:999},artist:{name:'Artista '+(i%42)},rank:420-i,
+    title:'Tema '+i,preview:'https://cdnt-preview.dzcdn.net/fake'}));
+  axios.head=async()=>({status:200,headers:{}});
   axios.get=async(url)=>{
+    if(url.includes('/track/'))return {data:tracks[Number(url.split('/').pop())-10000]};
+    if(url.endsWith('/album/999'))return {data:{genres:{data:[{name:'Rock'}]}}};
     if(url.includes('/search/playlist'))return {data:{data:[{id:1,title:'Rock',nb_tracks:100}]}};
     if(url.includes('/playlist/'))return {data:{data:tracks}};
     throw Error('Consulta inesperada');

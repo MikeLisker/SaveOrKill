@@ -2,7 +2,7 @@ import {fisherYatesShuffle} from './shuffle.js';
 import {periodMatch,chartYear,genreMatch,supportsGenre} from './classification.js';
 import axios from 'axios';
 import type {Song} from './types.js';
-import {clean,songKey,unique,validVersion} from './songRules.js';
+import {clean,songKey,unique,validVersion,excludedRecording} from './songRules.js';
 import {metadata,searchByGenre,yearPlaylistMap} from './deezer.js';
 import {readFileSync} from 'node:fs';
 import {musicMetadata} from './musicMetadata.js';
@@ -16,7 +16,7 @@ const searches:Record<string,string[]>={
   'r b':['R&B hits','R&B classics'], 'hip hop':['hip hop hits','hip-hop classics']
 };
 function convert(t:any):Song|undefined{
-  if(!t?.id||!t.artist?.name||!t.preview?.trim()||!validVersion(t.title,t.album?.title,t.title_version))return;
+  if(excludedRecording(t)||!t?.id||!t.artist?.name||!t.preview?.trim()||!validVersion(t.title,t.album?.title,t.title_version))return;
   return {id:String(t.id),name:t.title,artist:t.artist.name,albumName:t.album?.title,
     albumArt:t.album?.cover_big||t.album?.cover_medium||t.album?.cover||'',spotifyUrl:t.link||'',
     previewUrl:t.preview,isrc:t.isrc,rank:Number(t.rank)||0,
@@ -125,8 +125,9 @@ export async function previewAvailable(url:string):Promise<boolean>{
 // Comprobar metadatos y renovar la URL antes de emitir una ronda común.
 // No se guardan fragmentos ni se consulta audio desde el servidor.
 export async function resolveTrack(song:Song):Promise<Song|undefined>{
-  if(!/^\d+$/.test(song.id))return song.previewUrl?song:undefined;
+  if(excludedRecording(song))return;
   for(const id of (song.references??[song.id]).slice(0,3)){
+    if(!/^\d+$/.test(id))continue;
     for(let attempt=0;attempt<2;attempt++){
       try{
         const {data}=await musicMetadata(base+'/track/'+id,{timeout:3200,maxContentLength:250000});

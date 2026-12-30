@@ -1,4 +1,4 @@
-import {clean,songKey} from './songRules.js';
+import {clean,songKey,excludedRecording} from './songRules.js';
 import {GENRE_ARTISTS,metadata} from './deezer.js';
 import {readFileSync} from 'node:fs';
 import type {Song} from './types.js';
@@ -27,31 +27,44 @@ export function supportsGenre(s:Song,g:string){
   return true;
 }
 const tags:Record<string,RegExp>={
-  rock:/\b(rock|metal|grunge|punk)\b/, 'rock en espanol':/\b(rock|metal|punk)\b/,
-  pop:/\bpop\b/,reggaeton:/\b(reggaeton|urban\w*|latin trap)\b/,
+  rock:/\b(rock|metal|grunge|punk)\b/, 'rock en espanol':/\brock (latino|en espanol)\b/,
+  pop:/\bpop\b/,reggaeton:/\b(reggaeton|regueton)\b/,
   vallenato:/\bvallenat\w*\b/,colombiano:traditional,
+  classical:/\b(classical|clasica)\b/,soundtrack:/\b(soundtracks?|banda sonora)\b/,
   electronic:/\b(electronic\w*|dance|techno|house)\b/,edm:/\b(dance|electronic\w*)\b/,
   'hip hop':/\b(hip hop|rap)\b/,rap:/\b(hip hop|rap)\b/
 };
+const broad:Record<string,RegExp>={
+  punk:/rock/,metal:/rock/,grunge:/rock|alternative/,indie:/alternative|alternativ[ao]|rock|pop/,
+  alternative:/alternativ[ao]/,'k pop':/pop/,disco:/dance|pop/,funk:/r b|soul/,soul:/r b/,
+  bluegrass:/country/,ska:/reggae|punk|rock/,house:/dance|electronic/,techno:/dance|electronic/,
+  'rock en espanol':/rock/, 'cumbia villera':/cumbia/,popular:/regional mexican|ranchera/,
+  nortena:/regional mexican/,ranchera:/regional mexican/
+};
+const latin=new Set(['popular','reggaeton','vallenato','bachata','cumbia','salsa','merengue','tango','ranchera','nortena','cumbia villera','colombiano']);
+const generic=/^(latin|latina|latino|latin music|world|musicas del mundo|tropical|musica tropical)$/;
 export async function genreMatch(song:Song,track:Song,albumId?:number){
-  const g=song.selectionGenre;
-  if(!g)return true;
-  if(!supportsGenre(track,g))return false;
-  const known=belongs(g,track.artist);
-  const consensus=(song.sources??0)>=2;
-  const familiar=(song.artistSources??0)>=2;
-  if(g!=='colombiano' && g!=='pop' && !g.startsWith('rock') && (consensus||known))return true;
-  if(!albumId)return consensus||!!known;
+  const g=clean(song.selectionGenre??'');
+  if(excludedRecording(track)||!albumId)return false;
+  if(g && !supportsGenre(track,g))return false;
   try{
     const data=await metadata('https://api.deezer.com/album/'+albumId);
-    const labels=clean(data.data.data.map((x:any)=>x.name).join(' '));
+    if(data.blocked)return false;
+    if(!g)return true;
+    const labels:string[]=data.data.data.map((x:any)=>clean(x.name??'')).filter(Boolean);
+    if(!labels.length)return false;
+    const known=belongs(g,track.artist);
+    const consensus=(song.sources??0)>=2;
+    const corroborated=known||consensus||(song.artistSources??0)>=2;
+    const specific=labels.filter(l=>!generic.test(l));
     if(g==='colombiano'){
-      if(urban.test(labels)||/\b(pop|rock|dance|reggae|electronica)\b/.test(labels))return false;
-      return !!(consensus||belongs('vallenato',track.artist)||belongs('cumbia',track.artist)||traditional.test(clean(track.name+' '+(track.albumName??''))));
+      if(labels.some(l=>urban.test(l)||/\b(pop|rock|dance|reggae|electronic\w*)\b/.test(l)))return false;
+      if(specific.length)return specific.some(l=>traditional.test(l));
+      return !!(belongs('vallenato',track.artist)||belongs('cumbia',track.artist)||traditional.test(clean(track.albumName??'')));
     }
-    if(tags[g]?.test(labels) || (' '+labels+' ').includes(' '+g+' '))return true;
-    if(g==='pop'||g.startsWith('rock'))return !labels && !!(known||consensus);
-    const generic=!labels||/\b(latin|latina|latino|world|musicas del mundo|tropical)\b/.test(labels);
-    return !!(known||consensus||(familiar && (generic||g==='reggaeton'&&urban.test(labels))));
+    if(labels.some(l=>tags[g]?.test(l)||(' '+l+' ').includes(' '+g+' ')))return true;
+    // Una categoría genérica necesita otra señal. Nunca ignorar etiquetas incompatibles.
+    if(!specific.length)return latin.has(g) && !!(consensus && (known || (' '+clean(track.albumName??'')+' ').includes(' '+g+' ')));
+    return !!(corroborated && broad[g] && specific.every(l=>broad[g].test(l)));
   }catch{return false}
 }

@@ -37,9 +37,10 @@ test('reintenta error y búsqueda vacía, combina, deduplica y reutiliza sin rep
   const room = createRoom('A','user',1);
   t.mock.timers.reset();
   let search=0, calls=0;
-  const track = id => ({id, artist:{name:'Test'},title:'Song '+id,preview:'https://cdnt-preview.dzcdn.net/fake'});
+  const track = id => ({id, album:{id:10}, artist:{name:'Test'},title:'Song '+id,preview:'https://cdnt-preview.dzcdn.net/fake'});
   t.mock.method(axios,'get',async (path,{params})=>{
     if(path.includes('/track/')) return {data:track(Number(path.split('/').at(-1)))};
+    if(path.endsWith('/album/10'))return {data:{genres:{data:[{name:'Pop'}]}}};
     calls++;
     if(path.endsWith('/search/artist')){
       search++;

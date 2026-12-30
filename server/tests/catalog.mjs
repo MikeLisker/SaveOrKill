@@ -2,13 +2,20 @@
 import axios from 'axios';
 export const calls = [];
 const artists = new Map();
+import {yearPlaylistMap} from '../dist/deezer.js';
+const byId=new Map();
+axios.head=async()=>({status:200,headers:{}});
 const owners = new Map();
 axios.get = async (url, {params = {}} = {}) => {
   const path = new URL(url).pathname;
-  calls.push(path);
+
   if (!url.startsWith('https://api.deezer.com/')) throw new Error('Proveedor desactivado en pruebas');
   const id = path.split('/')[2];
-  const rows = data => ({data: {data}});
+  if(path.startsWith('/track/'))return {data:byId.get(id)};
+  if(/^\/album\/\d+$/.test(path))return {data:{genres:{data:['Rock','Reggae','Salsa'].map(name=>({name}))}}};
+  calls.push(path);
+  const year=Object.keys(yearPlaylistMap).find(y=>String(yearPlaylistMap[y])===id);
+  const rows = data => {for(const t of data)if(t.preview)byId.set(t.id,t);return {data: {data}}};
   if(path==='/search/playlist')return rows([]);
   if (path === '/search/artist') {
     const name = params.q;
@@ -25,7 +32,7 @@ axios.get = async (url, {params = {}} = {}) => {
   }
   const performer = artist ?? owners.get(id) ?? {name:'Grupo '+id};
   return rows(Array.from({length:Math.min(params.limit,24)},(_,i)=>({
-    id:id+'-'+i, title:'Tema '+id+' '+i, artist:path.startsWith('/playlist/')?{name:performer.name+' '+i}:performer, preview:'/test-silence.wav',
-    album:{cover:'/Logo/Logo.svg'},link:''
+    id:id+'000'+i,release_date:year, title:'Tema '+id+' '+i, artist:path.startsWith('/playlist/')?{name:performer.name+' '+i}:performer, preview:'https://cdnt-preview.dzcdn.net/fake',
+    album:{id:777,cover:'/Logo/Logo.svg'},link:''
   })));
 };

@@ -24,8 +24,9 @@ test('Cuotas y redistribución para catálogos pequeños',()=>{
 });
 
 const config={mode:'save',selectionType:'genre',genre:'colombiano',songsPerRound:3,totalRounds:6};
-function track(i){return {id:10000+i,title:'Tema '+i,preview:'https://cdnt-preview.dzcdn.net/fake',rank:i,artist:{name:'Grupo '+(i%30)}}}
+function track(i){return {id:10000+i,album:{id:980},title:'Tema '+i,preview:'https://cdnt-preview.dzcdn.net/fake',rank:i,artist:{name:'Grupo '+(i%30)}}}
 function mockLists(url){
+  if(url.endsWith('/album/980'))return {data:{genres:{data:[{name:'Cumbia'}]}}};
   if(url.includes('/search/playlist'))return {data:{data:[22,23].map(id=>({id,title:'Fiesta Colombia',nb_tracks:90}))}};
   if(url.includes('/playlist/')){
     const data=Array.from({length:90},(_,i)=>track(i));

@@ -1,5 +1,5 @@
 import {musicMetadata} from './musicMetadata.js';
-import {clean,songKey as identity,validVersion} from './songRules.js';
+import {clean,songKey as identity,validVersion,excludedRecording} from './songRules.js';
 import { fisherYatesShuffle } from './shuffle.js';
 import axios from 'axios';
 import type { Room, Song } from './types.js';
@@ -43,7 +43,7 @@ async function fetchCatalog(name: string, minimum:number): Promise<Catalog> {
   const seen = new Set<string>();
   function add(list: Song[], track: any, album = track?.album, genrePosition?:number) {
     if (!track?.id || !track.title || !track.preview?.trim() || !artistMatchesSelection(artist.name, track.artist?.name || '')) return;
-    if(!validVersion(track.title,album?.title,track.title_version)) return;
+    if(excludedRecording(track)||excludedRecording(artist)||!validVersion(track.title,album?.title,track.title_version)) return;
     const song: Song = {
       genrePosition, id: String(track.id), artist: artist.name, name: track.title, previewUrl: track.preview,
       albumArt: album?.cover_big || album?.cover_medium || album?.cover || '',
