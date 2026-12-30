@@ -88,7 +88,7 @@ export async function webHistory(topic:Topic,key:string,related:(page:string,htm
   if(delay) await new Promise(resolve=>setTimeout(resolve,delay));
   try {
     const {data}=await axios.get(base+'/w/api.php',{params:{action:'parse',page,prop:'text',redirects:1,format:'json'},
-      headers:{'User-Agent':'SaveOrKill/1.0 (music history; local game)'},timeout:5500,maxContentLength:3000000});
+      headers:{'User-Agent':'SaveOrKill/1.0 (https://github.com/MikeLisker/SaveOrKill)'},timeout:5500,maxContentLength:3000000});
     const html=data.parse?.text?.['*'];
     if(!html) return genre ? related(page,'').catch(()=>[]) : [];
     const facts=parseHistory(html,base+'/wiki/'+encodeURIComponent(page.replaceAll(' ','_')),label,year);

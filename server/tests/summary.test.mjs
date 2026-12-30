@@ -422,3 +422,38 @@ test('género incorpora instrumentos y subgéneros de la página consultada',()=
   const html=['Instrumentos comunes','Subgéneros'].map(h=>'<tr><th>'+h+'</th><td><a href="/wiki/A">Ejemplo</a></td></tr>').join('');
   assert.deepEqual(parseHistory(html,'url','').map(item=>item.category),['instruments','styles']);
 });
+
+test('comparaciones solo para fichas completas del artista correcto y sin inventar desempates',async()=>{
+  const {albumDetails}=await import('../dist/deezer.js');
+  const data=[{title:'Inicio',duration:120},{title:'Final',duration:190}];
+  const album={id:7,artist:{id:3},title:'Disco',nb_tracks:2,tracks:{data}};
+  assert.deepEqual(albumDetails(album,4,7),[]);
+  assert.deepEqual(albumDetails({...album,nb_tracks:8},3,7),[]);
+  const facts=albumDetails(album,3,7);
+  assert.equal(facts.length,4);
+  assert.ok(facts.some(f=>f.fact.includes('Final')&&f.fact.includes('3:10')));
+  assert.ok(facts.every(f=>f.source.endsWith('/7')));
+  data[0].duration=190;
+  assert.ok(!albumDetails(album,3,7).some(f=>f.category==='duration'));
+});
+
+test('solo con metadatos del catálogo hay variedad en tres victorias seguidas',async t=>{
+  const config={selectionType:'artist',artist:'Artista de prueba'};
+  t.mock.method(axios,'get',async url=>{
+    if(url.endsWith('/search/artist')) return {data:{data:[{name:config.artist,id:55}]}};
+    if(url.endsWith('/albums')) return {data:{data:Array.from({length:20},(_,i)=>({
+      id:i+1,record_type:i?'single':'album',title:'Obra '+i,release_date:'2020-03-04'
+    }))}};
+    if(url.endsWith('/album/1')) return {data:{id:1,artist:{id:55},title:'Obra 0',nb_tracks:2,
+      tracks:{data:[{title:'Entrada',duration:150},{title:'Salida',duration:215}]}}};
+    throw Error('503');
+  });
+  const seen=[];
+  for(let i=0;i<3;i++){
+    const room={gameConfig:config};
+    await prepareStory(room,config);
+    seen.push(story(room,0,0).fact);
+  }
+  assert.ok(seen.every(Boolean));
+  assert.ok(seen.some(f=>!f.includes('lanzó')));
+});

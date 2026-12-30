@@ -1,3 +1,4 @@
+import type {Fact} from './musicHistory.js';
 import {releaseKey} from './factRotation.js';
 import { fisherYatesShuffle } from './shuffle.js';
 import axios from 'axios';
@@ -1287,9 +1288,42 @@ export async function albumMilestones(id: number, name: string) {
     typeof row.title === 'string' && row.title.trim() && !/deluxe|remaster|anniversary|karaoke/i.test(row.title) &&
     /^(19|20)\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(row.release_date) &&
     row.release_date <= today && (!row.artist?.id || row.artist.id === id));
-  return albums.map((row:any) => ({
+  const facts:Fact[] = albums.map((row:any) => ({
     fact: 'En ' + row.release_date.slice(0,4) + ', ' + name + ' lanzó ' + kinds.get(row.record_type) + ' «' + row.title + '».',
     eventKey:releaseKey(name,row.title,row.release_date.slice(0,4),row.record_type),
     source: 'https://www.deezer.com/album/' + row.id
   })).filter((item:{fact:string}) => item.fact.length <= 115);
+  const full=albums.filter((row:any)=>row.record_type!=='single');
+  const sample=fisherYatesShuffle<{id:number}>(full.length?full:albums).slice(0,2);
+  const details=await Promise.all(sample.map(async row=>{
+    try {
+      const {data}=await axios.get(DEEZER_API+'/album/'+row.id,{timeout:3500,maxContentLength:1500000});
+      return albumDetails(data,id,row.id);
+    } catch { return []; }
+  }));
+  return [...facts,...details.flat()];
+}
+
+// Usar solo ediciones completas para comparar canciones dentro del disco.
+export function albumDetails(album:any,artistId:number,albumId:number):Fact[] {
+  if(album?.id!==albumId || album.artist?.id!==artistId || !album.title?.trim?.()) return [];
+  const source='https://www.deezer.com/album/'+albumId;
+  const title='«'+album.title+'»';
+  const facts:Fact[]=[];
+  const add=(category:string,fact:string)=>{
+    if(fact.length<=115) facts.push({category,fact,source});
+  };
+  if(typeof album.label==='string' && album.label.trim()) add('labels',title+' se publicó con el sello '+album.label.trim()+'.');
+  const tracks=album.tracks?.data;
+  if(!Array.isArray(tracks) || tracks.length!==album.nb_tracks || tracks.length<2 || album.tracks.next ||
+    !tracks.every(track=>typeof track?.title==='string' && track.title.trim() && Number.isInteger(track.duration) && track.duration>0)) return facts;
+  const time=(seconds:number)=>Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+  const total=tracks.reduce((sum,track)=>sum+track.duration,0);
+  add('album',title+' reúne '+tracks.length+' pistas que suman '+Math.floor(total/60)+' min y '+total%60+' s.');
+  add('sequence','«'+tracks[0].title+'» abre '+title+' y «'+tracks.at(-1).title+'» lo cierra.');
+  const sorted=[...tracks].sort((a,b)=>a.duration-b.duration);
+  const short=sorted[0], long=sorted.at(-1);
+  if(long.duration>sorted.at(-2).duration) add('duration','La pista más larga de '+title+' es «'+long.title+'» ('+time(long.duration)+').');
+  if(short.duration<sorted[1].duration) add('duration','La pista más corta de '+title+' es «'+short.title+'» ('+time(short.duration)+').');
+  return facts;
 }

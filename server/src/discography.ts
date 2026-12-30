@@ -13,7 +13,7 @@ async function query(path:string,params:Record<string,string>,retry=true):Promis
   try {
     const {data}=await axios.get('https://musicbrainz.org/ws/2/'+path,{
       params:{...params,fmt:'json'},timeout:5000,maxContentLength:2000000,
-      headers:{'User-Agent':'SaveOrKill/1.0 (music history; local game)'}
+      headers:{'User-Agent':'SaveOrKill/1.0 (https://github.com/MikeLisker/SaveOrKill)'}
     });
     return data;
   } catch(error) {

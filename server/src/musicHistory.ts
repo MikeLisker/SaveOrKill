@@ -23,7 +23,7 @@ export function topics(config: GameConfig): Topic[] {
 async function wiki(params:Record<string,string>) {
   const {data}=await axios.get('https://www.wikidata.org/w/api.php',{
     params:{...params,format:'json'},timeout:4500,maxContentLength:12000000,
-    headers:{'User-Agent':'SaveOrKill/1.0 (music history; local game)'}
+    headers:{'User-Agent':'SaveOrKill/1.0 (https://github.com/MikeLisker/SaveOrKill)'}
   });
   return data;
 }
