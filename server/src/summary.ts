@@ -1,4 +1,4 @@
-import {collect,draw,topicKey,type Pool} from './factRotation.js';
+import {collect,draw,prepareTicket,topicKey,type Pool,type Ticket} from './factRotation.js';
 import type { Voter } from './highlight.js';
 import type { GameConfig, Room, Round } from './types.js';
 import { albumMilestones, artistProfile } from './deezer.js';
@@ -6,7 +6,7 @@ import { topics, additionalFacts, editionFact, type Fact } from './musicHistory.
 
 type Result = Partial<Fact> & {images?: string[]};
 type Story = {
-  covers:string[][]; photos:string[]; pools:Pool[]; keys:string[];
+  covers:string[][]; photos:string[]; pools:Pool[]; keys:string[]; tickets:(Ticket|undefined)[];
   attempts:number[]; winner?:number; notify?:()=>void; result?:Result;
 };
 const stories = new WeakMap<Room, Story>();
@@ -25,7 +25,7 @@ function accept(room:Room,data:Story,i:number,items:Fact[]) {
 export async function prepareStory(room: Room, config: GameConfig, notify?:()=>void) {
   const selections=topics(config);
   const data:Story={covers:[[],[]],photos:[],pools:selections.map(()=>new Map()),
-    keys:selections.map(topicKey),notify,attempts:[0,0]};
+    keys:selections.map(topicKey),tickets:[],notify,attempts:[0,0]};
   stories.set(room,data);
   await Promise.all(selections.map(async (topic,i)=>{
     if(typeof topic.name!=='string'||!topic.name.trim()) return;
@@ -39,7 +39,9 @@ export async function prepareStory(room: Room, config: GameConfig, notify?:()=>v
       accept(room,data,i,await albumMilestones(profile.id,topic.name));
     };
     await Promise.allSettled([history,releases()]);
-    if(!data.pools[i].size && !data.result) console.warn('[history] Sin hitos',topic.type,i);
+    if(stories.get(room)!==data || data.result) return;
+    data.tickets[i]=prepareTicket(data.keys[i],data.pools[i]);
+    if(!data.pools[i].size) console.warn('[history] Sin hitos',topic.type,i);
   }));
 }
 
@@ -49,14 +51,17 @@ export async function prepareEditions(room:Room,round:Round,order?:[string,strin
   const config=room.gameConfig;
   if(!data || !config || (config.selectionType==='versus' && !order)) return;
   await Promise.all(topics(config).map(async(topic,i)=>{
+    if(data.result?.fact || (data.tickets[i] && data.pools[i].size>=10)) return;
     const limit=data.pools[i].size<6?6:3;
     if(data.attempts[i]>=limit) return;
     const songs=order?round.songs.filter(song=>song.id===order[i]):round.songs;
     for(const song of songs){
-      if(stories.get(room)!==data || data.attempts[i]>=limit || data.result?.fact) break;
+      if(data.pools[i].size>=10 || stories.get(room)!==data || data.attempts[i]>=limit || data.result?.fact) break;
       data.attempts[i]++;
       try {
-        accept(room,data,i,await editionFact(topic,song));
+        const extra=await editionFact(topic,song);
+        accept(room,data,i,extra);
+        if(extra.length && !data.result && stories.get(room)===data) data.tickets[i]=prepareTicket(data.keys[i],data.pools[i]);
       } catch(error) {
         console.warn('[history] Error de edición',topic.type,(error as Error).message);
       }
@@ -80,7 +85,7 @@ export function story(room:Room,a:number,b:number):Result {
   const duel=room.gameConfig?.selectionType==='versus';
   if(duel && a===b) return data.result={};
   const side=!duel || (room.gameConfig?.mode==='eliminate'?a<b:a>b) ? 0 : 1;
-  const selected=data.pools[side] && draw(data.keys[side],data.pools[side]);
+  const selected=data.pools[side] && draw(data.keys[side],data.pools[side],data.tickets[side]);
   if(!selected) console.warn("[history] Esperando hito",room.gameConfig?.selectionType,side);
   data.winner=side;
 

@@ -50,7 +50,8 @@ const yearTable=(year)=>'<table class="wikitable"><tr><th>No.</th><th>Title</th>
 
 test('consulta cada partida, rota entre salas y congela el dato para todos',async t=>{
   let calls=0;
-  t.mock.method(axios,'get',async (_, {params})=>{
+  t.mock.method(axios,'get',async (url, {params})=>{
+    if(url.includes('wikidata')) return {data:{}};
     calls++;
     assert.equal(params.page,'Billboard Year-End Hot 100 singles of 1999');
     return {data:{parse:{text:{'*':yearTable(1999)}}}};
@@ -146,7 +147,7 @@ test('género admite solo artistas con vínculo explícito y descarta fechas imp
 
 test('un resultado tardío completa la pantalla una sola vez',async t=>{
   let deliver;
-  t.mock.method(axios,'get',()=>new Promise(resolve=>{deliver=resolve}));
+  t.mock.method(axios,'get',url=>url.includes('wikidata')?Promise.resolve({data:{}}):new Promise(resolve=>{deliver=resolve}));
   const room={gameConfig:{selectionType:'year',yearRange:{start:1985,end:1985}}};
   let updates=0;
   const pending=prepareStory(room,room.gameConfig,()=>updates++);
@@ -201,7 +202,7 @@ test('Versus 3-2 conserva el álbum del ganador si fallan ambas fuentes externas
 
 test('descarta resultados tardíos de una partida reiniciada',async t=>{
   let deliver, updates=0;
-  t.mock.method(axios,'get',()=>new Promise(resolve=>{deliver=resolve}));
+  t.mock.method(axios,'get',url=>url.includes('wikidata')?Promise.resolve({data:{}}):new Promise(resolve=>{deliver=resolve}));
   const room={gameConfig:{selectionType:'year',yearRange:{start:1986,end:1986}}};
   const pending=prepareStory(room,room.gameConfig,()=>updates++);
   story(room,0,0);
@@ -340,4 +341,84 @@ test('rango con pocos datos amplía a otro año sin salir del rango',async t=>{
   const config={selectionType:'year',yearRange:{start:2007,end:2008}};
   await prepareStory({gameConfig:config},config);
   assert.deepEqual(years.sort(),['2007','2008']);
+});
+
+import {shortlist,prepareTicket} from '../dist/factRotation.js';
+
+test('la muestra de diez representa todas las categorías aunque haya cien sencillos',()=>{
+  const pool=new Map();
+  const types=['release','award','nomination','career','instruments'];
+  for(const category of types) collect(pool,Array.from({length:category==='release'?100:4},
+    (_,i)=>({category,fact:category+i,source:'test'})));
+  for(let i=0;i<100;i++){
+    const ids=shortlist('diversidad',pool);
+    assert.equal(new Set(ids).size,10);
+    for(const type of types) assert.equal(ids.filter(id=>pool.get(id).category===type).length,2);
+  }
+});
+
+test('preparar un rival no consume su dato y corta rachas sin favorecer una categoría',t=>{
+  const pool=new Map();
+  collect(pool,['release','release','release','award'].map((category,i)=>({category,fact:'Hito '+i,source:'test'})));
+  t.mock.method(Math,'random',()=>0);
+  const first=prepareTicket('racha',pool);
+  assert.equal(prepareTicket('racha',pool).id,first.id);
+  assert.equal(draw('racha',pool,first).fact,'Hito 0');
+  assert.equal(draw('racha',pool).fact,'Hito 1');
+  assert.equal(draw('racha',pool).fact,'Hito 3');
+  assert.equal(draw('racha',pool).fact,'Hito 2');
+});
+
+test('Versus prepara las dos elecciones antes de conocer el marcador',async t=>{
+  t.mock.method(axios,'get',async(_,{params})=>({data:{parse:{text:{'*':yearTable(params.page.slice(-4))}}}}));
+  let draws=0;
+  t.mock.method(Math,'random',()=>{draws++;return 0});
+  const config={selectionType:'versus',mode:'save',versusConfig:{type:'year',option1:'1974',option2:'1975'}};
+  const room={gameConfig:config};
+  await prepareStory(room,config);
+  // Un año y una selección por cada rival.
+  assert.equal(draws,4);
+  const result=story(room,1,3);
+  assert.match(result.fact,/1975/);
+  assert.equal(draws,4);
+  assert.deepEqual(Object.keys(result).sort(),['fact','images','source']);
+});
+
+test('clasifica curiosidades verificables sin mezclar entidades con el artista',async t=>{
+  const {additionalFacts}=await import('../dist/musicHistory.js');
+  const claim=value=>({mainsnak:{datavalue:{value}}});
+  t.mock.method(axios,'get',async(url,{params})=>{
+    if(params.action==='wbsearchentities') return {data:{search:[{id:'Q1',label:'Banda',description:'banda'}]}};
+    if(params.props==='claims') return {data:{entities:{Q1:{claims:{
+      P571:[claim({time:'+1999-01-01',precision:9})],P737:[claim({id:'Q2'})],
+      P264:[claim({id:'Q3'})],P1303:[claim({id:'Q4'})]
+    }}}}};
+    if(params.props==='labels') return {data:{entities:{Q2:{labels:{es:{value:'Otra banda'}}},Q4:{labels:{es:{value:'guitarra'}}}}}};
+    throw Error('sin discografía');
+  });
+  const facts=await additionalFacts({type:'artist',name:'Banda'});
+  assert.deepEqual(facts.map(f=>f.category).sort(),['career','influences','instruments']);
+  assert.ok(facts.every(f=>f.source.includes('/Q1#')));
+});
+
+test('si falla la tabla, solo admite ganadores del período con año preciso',async t=>{
+  const award=(year,precision=9)=>({mainsnak:{datavalue:{value:{id:'Q'+year}}},
+    qualifiers:{P585:[{datavalue:{value:{time:'+'+year+'-01-01',precision}}}]}});
+  t.mock.method(axios,'get',async(url,{params})=>{
+    if(!url.includes('wikidata')) throw Error('tabla no disponible');
+    if(params.props==='claims') return {data:{entities:{Q1065651:{claims:{
+      P1346:[award(2000),award(2001,8),award(1999),award(2010)]
+    }}}}};
+    return {data:{entities:Object.fromEntries(params.ids.split('|').map(id=>[id,{labels:{es:{value:id}}}]))}};
+  });
+  const {additionalFacts}=await import('../dist/musicHistory.js');
+  const facts=await additionalFacts({type:'decade',name:'2000s'});
+  assert.equal(facts.length,1);
+  assert.match(facts[0].fact,/2000.*Q2000.*MTV/);
+  assert.equal(facts[0].category,'award');
+});
+
+test('género incorpora instrumentos y subgéneros de la página consultada',()=>{
+  const html=['Instrumentos comunes','Subgéneros'].map(h=>'<tr><th>'+h+'</th><td><a href="/wiki/A">Ejemplo</a></td></tr>').join('');
+  assert.deepEqual(parseHistory(html,'url','').map(item=>item.category),['instruments','styles']);
 });

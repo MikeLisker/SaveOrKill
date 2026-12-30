@@ -18,18 +18,24 @@ function plain(s:string) {
 
 export function parseHistory(html:string,source:string,label:string,year?:number):Fact[] {
   const facts:Fact[]=[];
-  const add=(fact:string)=>{
-    if(fact.length<=115 && !/&[#a-z0-9]+;|\[|\]|[{}]/i.test(fact)) facts.push({fact,source});
+  const add=(fact:string,category="history")=>{
+    if(fact.length<=115 && !/&[#a-z0-9]+;|\[|\]|[{}]/i.test(fact)) facts.push({fact,source,category});
   };
   if(year) {
     const table=html.match(/<table class="wikitable[^>]*>([\s\S]*?)<\/table>/i)?.[1]??'';
     if(!/Title[\s\S]*?Artist/i.test(table)) return [];
+    const appearances=new Map<string,Set<string>>();
     for(const [row] of table.matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi)){
       const cells=Array.from(row.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi),m=>plain(m[1]));
       if(cells.length!==3 || !/^(?:[1-9]\d?|100)$/.test(cells[0])) continue;
       const [rank,title,artist]=cells;
       if(!title || !artist) continue;
-      add('En '+year+', «'+title.replace(/^"|"$/g,'')+'» de '+artist+' fue n.º '+rank+' del Hot 100 anual de Billboard en EE. UU.');
+      if(!appearances.has(artist)) appearances.set(artist,new Set());
+      appearances.get(artist)!.add(title);
+      add('En '+year+', «'+title.replace(/^"|"$/g,'')+'» de '+artist+' fue n.º '+rank+' del Hot 100 anual de Billboard en EE. UU.',/ featuring | feat\. | & | with /i.test(artist)?'collaboration':'chart');
+    }
+    for(const [artist,titles] of appearances){
+      if(titles.size>1) add(artist+' figuró con al menos '+titles.size+' canciones en el Hot 100 anual de Billboard de '+year+'.','multiple');
     }
     return facts;
   }
@@ -40,6 +46,16 @@ export function parseHistory(html:string,source:string,label:string,year?:number
     if(heading==='Inscripción' && /Patrimonio cultural inmaterial/i.test(plain(html.slice(0,20000)))){
       const date=plain(value).match(/^(\d{4})\b/)?.[1];
       if(date) add('En '+date+', la UNESCO inscribió esta tradición musical en su patrimonio cultural inmaterial.');
+    }
+    if(/^(Instrumentos comunes|Instrumentos típicos|Instrumentos|Derivados|Subgéneros)$/.test(heading)){
+      const instruments=heading.startsWith('Instrumentos');
+      for(const link of value.matchAll(/<a\b[^>]*href="\/wiki\/[^":]*"[^>]*>([^<]+)<\/a>/gi)){
+        const item=plain(link[1]);
+        if(item.length<2 || item.length>45 || /editar|^\d/i.test(item)) continue;
+        const phrase=instruments?'Instrumento característico del género · ':
+          heading==='Derivados'?'Entre los estilos derivados de este género está ':'Uno de sus subgéneros es ';
+        add(phrase+item+'.',instruments?'instruments':'styles');
+      }
     }
     if(heading==='Orígenes musicales'){
       const roots=Array.from(value.matchAll(/<a\b[^>]*href="\/wiki\/[^":]*"[^>]*>([^<]+)<\/a>/gi),m=>plain(m[1]))
@@ -77,7 +93,7 @@ export async function webHistory(topic:Topic,key:string,related:(page:string,htm
     if(!html) return genre ? related(page,'').catch(()=>[]) : [];
     const facts=parseHistory(html,base+'/wiki/'+encodeURIComponent(page.replaceAll(' ','_')),label,year);
     if(genre) facts.push(...await related(data.parse.title??page,html,!facts.some(f=>f.fact.startsWith('Orígenes'))).catch(()=>[]));
-    if(year && start<end && facts.length<6) {
+    if(year && start<end && facts.length<10) {
       // Probar otro año del rango solo si la tabla es escasa.
       const next=start+Math.floor(Math.random()*(end-start));
       const other=next>=year?next+1:next;

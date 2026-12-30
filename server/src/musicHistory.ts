@@ -1,10 +1,11 @@
+import {fisherYatesShuffle} from './shuffle.js';
 import {releaseKey} from './factRotation.js';
 import {webHistory} from './webHistory.js';
 import { discography } from './discography.js';
 import axios from 'axios';
 import type {GameConfig} from './types.js';
 
-export type Fact = {fact:string; source:string; eventKey?:string};
+export type Fact = {fact:string; source:string; eventKey?:string; category?:string};
 export type Topic = {type:string; name:string; end?:number};
 const normalize = (s:string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').trim()
   .replace(/^hip hop$/, 'hip-hop').replace(/^regueton$/, 'reggaeton');
@@ -37,11 +38,50 @@ async function artistFacts(name:string):Promise<Fact[]> {
   const result=await wiki({action:'wbgetentities',ids:id,props:'claims'});
   const claims=result.entities?.[id]?.claims;
   const mbid=claims?.P434?.find((s:{rank:string})=>s.rank!=='deprecated')?.mainsnak?.datavalue?.value;
-  const [prizes,releases]=await Promise.all([
+  const [prizes,releases,profile]=await Promise.all([
     awards(name,id,claims).catch(()=>[]),
-    discography(name,mbid).catch(()=>[])
+    discography(name,mbid).catch(()=>[]),
+    profileFacts(name,id,claims).catch(()=>[])
   ]);
-  return [...prizes,...releases];
+  return [...prizes,...releases,...profile];
+}
+
+// Curiosidades musicales a partir de relaciones explícitas de Wikidata.
+async function profileFacts(name:string,id:string,claims:any):Promise<Fact[]> {
+  const result:Fact[]=[];
+  const source='https://www.wikidata.org/wiki/'+id+'#';
+  const values=(p:string)=>(claims?.[p]??[]).filter((c:any)=>c.rank!=='deprecated')
+    .map((c:any)=>c.mainsnak?.datavalue?.value).filter(Boolean);
+  for(const prop of ['P2031','P571']){
+    const dates=values(prop).filter((v:any)=>v.precision>=9 && /^\+\d{4}-/.test(v.time))
+      .map((v:any)=>Number(v.time.slice(1,5))).filter((y:number)=>y>0 && y<=new Date().getFullYear());
+    if(dates.length){
+      result.push({fact:name+(prop==='P571'?' se formó en ':' comenzó su actividad artística en ')+Math.min(...dates)+'.',category:'career',source:source+prop});
+      break;
+    }
+  }
+  const fields=[
+    ['P740','career',' se formó en '],
+    ['P1303','instruments',''],
+    ['P737','influences',' cuenta entre sus influencias a '],
+    ['P264','labels',' ha trabajado con el sello '],
+    ['P527','members',' ha contado entre sus integrantes con '],
+    ['P136','styles',' ha explorado el género ']
+  ];
+  const links=fields.flatMap(([prop,category,phrase])=>fisherYatesShuffle<string>(
+    values(prop).map((v:any)=>v.id).filter((q:string)=>/^Q\d+$/.test(q))
+  ).slice(0,6).map(q=>({prop,category,phrase,q})));
+  if(!links.length) return result;
+  const ids=[...new Set(links.map(l=>l.q))].join('|');
+  const {entities}=await wiki({action:'wbgetentities',ids,props:'labels',languages:'es|en'}).catch(()=>({entities:{}}));
+  for(const {prop,category,phrase,q} of links){
+    const labels=entities?.[q]?.labels;
+    const label=labels?.es?.value || labels?.en?.value;
+    if(!label || label.length>65 || /^(voz|voice|vocals|canto|singing|ser humano)$/i.test(label)) continue;
+    const fact=prop==='P1303'?name+' ha tocado '+label+'.':name+phrase+label+'.';
+    result.push({fact,category,source:source+prop});
+  }
+  return result;
 }
 
 async function awards(name:string,id:string,claims:any):Promise<Fact[]> {
@@ -58,7 +98,7 @@ async function awards(name:string,id:string,claims:any):Promise<Fact[]> {
     }
   }
   if (!prizes.size) return [];
-  const ids=[...new Set([...prizes.values()].map(p=>p.prize))].slice(0,40);
+  const ids=fisherYatesShuffle([...new Set([...prizes.values()].map(p=>p.prize))]).slice(0,40);
   const {entities}=await wiki({action:'wbgetentities',ids:ids.join('|'),props:'labels',languages:'es|en'});
   return [...prizes.values()].flatMap(({prize:q,year,nomination})=>{
     const labels=entities?.[q]?.labels;
@@ -66,7 +106,7 @@ async function awards(name:string,id:string,claims:any):Promise<Fact[]> {
     if (!title || title.length>95 || !/grammy|brit award|premio|music award|rock and roll hall of fame|música|mtv|jun[oó] award/i.test(title)) return [];
 
     const action=nomination?' obtuvo una nominación a ':' recibió el reconocimiento ';
-    return [{fact:'En '+year+', '+name+action+'«'+title+'».',source:'https://www.wikidata.org/wiki/'+id+(nomination?'#P1411':'#P166')}];
+    return [{category:nomination?'nomination':'award',fact:'En '+year+', '+name+action+'«'+title+'».',source:'https://www.wikidata.org/wiki/'+id+(nomination?'#P1411':'#P166')}];
   });
 }
 
@@ -84,7 +124,7 @@ export async function relatedHistory(page:string,html:string,includeOrigin=true)
     [titles[i],titles[j]]=[titles[j],titles[i]];
   }
   const first=await genreBatch(page,titles.slice(0,38),includeOrigin);
-  if(first.length>=6 || titles.length<=38) return first;
+  if(first.length>=10 || titles.length<=38) return first;
   const extra=await genreBatch(page,titles.slice(38,76),false).catch(()=>[]);
   return [...first,...extra];
 }
@@ -119,11 +159,48 @@ async function genreBatch(page:string,titles:string[],includeOrigin:boolean):Pro
     }
     if(!inception && years.length) {
       const event=prop==='P2031'?label+' inició su carrera':prop==='P571'?'se formó '+label:'se publicó «'+label+'»';
-      result.push({fact:'En '+Math.min(...years)+' '+event+'.',source:'https://www.wikidata.org/wiki/'+e.id+'#'+prop});
+      result.push({category:prop==='P577'?'release':'career',fact:'En '+Math.min(...years)+' '+event+'.',source:'https://www.wikidata.org/wiki/'+e.id+'#'+prop});
     }
   }
   return result;
 }
+// Identificadores de categorías, sin guardar ganadores ni años.
+const awardSeries=new Map([
+  ['Q1065651','MTV VMA al video del año'],['Q595693','MTV VMA a mejor artista nuevo'],
+  ['Q915228','MTV VMA a mejor video de rock'],
+  ['Q3827469','Latin Grammy a la grabación del año'],['Q6496321','Latin Grammy al álbum del año'],
+  ['Q112243','Óscar a mejor canción original']
+]);
+
+async function periodAwards(topic:Topic):Promise<Fact[]> {
+  const from=parseInt(topic.name,10);
+  const to=Math.min((topic.end??from)+(topic.type==='decade'?9:0),new Date().getFullYear());
+  if(!Number.isInteger(from)||from<1960||from>to) return [];
+  const {entities}=await wiki({action:'wbgetentities',ids:[...awardSeries.keys()].join('|'),props:'claims'});
+  const winners:{year:number;winner:string;award:string;id:string}[]=[];
+  for(const [id,award] of awardSeries){
+    for(const claim of entities?.[id]?.claims?.P1346??[]){
+      const winner=claim.mainsnak?.datavalue?.value?.id;
+      if(claim.rank==='deprecated'||!/^Q\d+$/.test(winner)) continue;
+      for(const stamp of claim.qualifiers?.P585??[]){
+        const date=stamp.datavalue?.value;
+        const year=Number(date?.time?.match(/^\+(\d{4})-/)?.[1]);
+        if(date?.precision>=9 && year>=from && year<=to) winners.push({year,winner,award,id});
+      }
+    }
+  }
+  if(!winners.length) return [];
+  const sample=fisherYatesShuffle(winners).slice(0,40);
+  const ids=[...new Set(sample.map(item=>item.winner))].join('|');
+  const {entities:labels}=await wiki({action:'wbgetentities',ids,props:'labels',languages:'es|en'});
+  return sample.flatMap(({year,winner,award,id})=>{
+    const names=labels?.[winner]?.labels;
+    const label=names?.es?.value||names?.en?.value;
+    if(!label || label.length>65) return [];
+    return [{category:'award',fact:'En '+year+', «'+label+'» ganó el '+award+'.',source:'https://www.wikidata.org/wiki/'+id+'#P1346'}];
+  });
+}
+
 // La única reutilización ocurre mientras dos solicitudes idénticas siguen en curso.
 const pending=new Map<string,Promise<Fact[]>>();
 export function additionalFacts(topic:Topic):Promise<Fact[]> {
@@ -134,6 +211,7 @@ export function additionalFacts(topic:Topic):Promise<Fact[]> {
   const prior=pending.get(id);
   if(prior) return prior;
   const jobs=topic.type==='artist'?[artistFacts(name).catch(()=>discography(name))]:[webHistory(topic,key,relatedHistory)];
+  if(topic.type==='year' || topic.type==='decade') jobs.push(periodAwards(topic));
 
   const request=Promise.allSettled(jobs).then(results=>results.flatMap(result=>
     result.status==='fulfilled'?result.value.filter(item=>item.fact.length<=115):[]
