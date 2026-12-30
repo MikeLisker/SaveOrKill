@@ -1,5 +1,5 @@
 import {fisherYatesShuffle} from './shuffle.js';
-import {periodMatch,chartYear,genreMatch,supportsGenre} from './classification.js';
+import {periodMatch,chartYear,genreMatch,supportsGenre,suitablePlaylist} from './classification.js';
 import axios from 'axios';
 import type {Song} from './types.js';
 import {clean,songKey,unique,validVersion,excludedRecording} from './songRules.js';
@@ -10,7 +10,10 @@ import {musicMetadata} from './musicMetadata.js';
 const base='https://api.deezer.com';
 const searches:Record<string,string[]>={
   colombiano:['folclor colombiano','cumbia colombiana','música andina colombiana','vallenato clásico colombiano','bambuco colombiano','porro colombiano','carranga colombiana','joropo colombiano','música tradicional colombiana','gaitas colombianas','tropical colombiano','bullerengue colombiano'],
-  rock:['rock classics','rock hits','rock essentials'], popular:['música popular colombiana','popular colombiano'],
+  pop:['pop hits','pop international','pop rock','pop classics','pop essentials','pop hits 2000s'],
+  'pop latino':['pop latino','latin pop','pop en español'],
+  'k pop':['k-pop','kpop hits'], 'j pop':['j-pop','jpop hits'],
+  rock:['rock classics','rock hits','rock essentials','classic rock','rock anthems','rock legends'], popular:['música popular colombiana','popular colombiano'],
   'rock en espanol':['rock en español','rock latino'], electronic:['electronic hits','electrónica'],
   classical:['classical music','música clásica'],reggaeton:['reggaeton','reggaetón clásicos'],
   'r b':['R&B hits','R&B classics'], 'hip hop':['hip hop hits','hip-hop classics']
@@ -32,16 +35,59 @@ async function batches<T,R>(entries:T[],size:number,fn:(x:T)=>Promise<R>){
   return output;
 }
 
+// Dos listas distintas deben coincidir en la misma canción, no solo en el artista.
+async function popRockSongs(){
+  const lists=await list('/search/playlist',{q:'pop rock',limit:25});
+  const ids=new Set<number>();
+  for(const p of lists.sort((a,b)=>(b.nb_fans||0)-(a.nb_fans||0))){
+    const title=clean(p.title??'');
+    if(p.id && p.nb_tracks>=20 && suitablePlaylist('pop',title) &&
+       /\b(pop rock|rock pop)\b/.test(title) && !/\b(covers|tribute|karaoke|remixes|instrumental)\b/.test(title))ids.add(p.id);
+    if(ids.size===5)break;
+  }
+  const pages=await batches([...ids],3,id=>list('/playlist/'+id+'/tracks',{limit:100}));
+  const seen=new Set<string>(),confirmed=new Set<string>();
+  for(const page of pages){
+    const songs=new Set<string>();
+    for(const t of page){
+      const song=convert(t);
+      if(song)songs.add(songKey(song));
+    }
+    for(const key of songs){
+      if(seen.has(key))confirmed.add(key);
+      seen.add(key);
+    }
+  }
+  if(!confirmed.size)return confirmed;
+  // Algunas listas de pop rock simplemente mezclan ambos géneros.
+  const popLists=await list('/search/playlist',{q:'pop hits',limit:25});
+  const popIds=new Set<number>();
+  for(const p of popLists){
+    const title=clean(p.title??'');
+    if(p.id && p.nb_tracks>=20 && suitablePlaylist('pop',title) && /\bpop\b/.test(title) &&
+      !/\b(rock|covers|tribute|karaoke|remixes|instrumental)\b/.test(title))popIds.add(p.id);
+    if(popIds.size===3)break;
+  }
+  const hits=await batches([...popIds],3,id=>list('/playlist/'+id+'/tracks',{limit:100}));
+  const supported=new Set<string>();
+  for(const t of hits.flat()){
+    const song=convert(t);
+    if(song && confirmed.has(songKey(song)))supported.add(songKey(song));
+  }
+  return supported;
+}
+
 export async function genreSongs(genre:string,needed:number):Promise<Song[]> {
   const key=clean(genre);
+  const crossover=key==='rock'||key==='pop'?popRockSongs():undefined;
   const terms=searches[key]??[genre,genre+' hits',genre+' classics'];
-  const queries=key==='colombiano'?terms:[...new Set([...terms,genre+' clásicos',genre+' éxitos',genre+' nuevos'])];
+  const queries=['rock','pop','colombiano'].includes(key)?terms:[...new Set([...terms,genre+' clásicos',genre+' éxitos',genre+' nuevos'])];
   const lists=await batches(queries,3,async q=>{
     const rows=await list('/search/playlist',{q,limit:25});
-    const names=key==='colombiano'?['colombia']:key==='popular'?['popular colombiana','popular colombiano']:key==='rock en espanol'?['rock en espanol','rock latino']:[key,clean(q.split(/ hits| classics/)[0])];
+    const names=key==='colombiano'?['colombia']:key==='popular'?['popular colombiana','popular colombiano']:key==='rock en espanol'?['rock en espanol','rock latino']:key==='pop latino'?['pop latino','latin pop','pop en espanol']:[key,clean(q.split(/ hits| classics/)[0])];
     return rows.filter(p=>{
       const title=clean(p.title??'');
-      return p.id && p.nb_tracks>=20 && (key!=='colombiano' || !/\b(?:urbano|urbana|reggaeton|trap|tropipop|pop|rock|latam|internacional|global|top 100|crossover)\b/.test(title)) && names.some(n=>n==='colombia'?title.includes(n):(' '+title+' ').includes(' '+n+' ')) &&
+      return suitablePlaylist(key,title) && p.id && p.nb_tracks>=20 && (key!=='colombiano' || !/\b(?:urbano|urbana|reggaeton|trap|tropipop|pop|rock|latam|internacional|global|top 100|crossover)\b/.test(title)) && names.some(n=>n==='colombia'?title.includes(n):(' '+title+' ').includes(' '+n+' ')) &&
         !/\b(tribute|karaoke|covers|remixes|nightcore|sped up|instrumental|lo fi)\b/.test(title);
     }).sort((a,b)=>(b.nb_fans||0)-(a.nb_fans||0));
   });
@@ -75,11 +121,12 @@ export async function genreSongs(genre:string,needed:number):Promise<Song[]> {
     .filter(row=>!consensus || (presence.get(clean(row.song.artist))??0)>=2 || (key==='colombiano' && /bambuco|porro|cumbia|gaita|joropo|carranga|vallenato|folclor/.test(clean(row.song.albumName??''))))
     .sort((a,b)=>b.count-a.count || (b.song.rank??0)-(a.song.rank??0)).map(x=>({...x.song,sources:x.count,artistSources:presence.get(clean(x.song.artist))})));
   // El catálogo de artistas anterior solo se activa si las listas no alcanzan.
-  if(key!=='colombiano' && (candidates.length<needed || new Set(candidates.map(s=>clean(s.artist))).size<Math.min(needed,12))){
-    const backup=await searchByGenre(genre);
+  if(!['colombiano','pop latino','j pop'].includes(key) && (candidates.length<needed || new Set(candidates.map(s=>clean(s.artist))).size<Math.min(needed,12))){
+    const backup=await searchByGenre(key);
     candidates.push(...unique(backup).sort((a,b)=>(a.genrePosition??20)-(b.genrePosition??20)));
   }
-  return unique(candidates).filter(s=>supportsGenre(s,key)).map((song,i,a)=>({...song,selectionGenre:key,tier:i<a.length*.2?0:i<a.length*.5?1:2}));
+  const mixed=await crossover;
+  return unique(candidates).filter(s=>supportsGenre(s,key) && !(key==='rock' && mixed?.has(songKey(s)))).map((song,i,a)=>({...song,popRock:mixed?.has(songKey(song)),selectionGenre:key,tier:i<a.length*.2?0:i<a.length*.5?1:2}));
 }
 
 type Entry={artist:string;name:string;refs:Record<string,string>};
@@ -134,7 +181,7 @@ export async function resolveTrack(song:Song):Promise<Song|undefined>{
         if(data.error?.code===4)throw Error('Cuota');
         const track=convert(data);
         if(track && track.id===id && songKey(track)===songKey(song) && periodMatch(song,data.release_date) && await genreMatch(song,track,data.album?.id) && await previewAvailable(track.previewUrl!)){
-          return {...track,sources:song.sources,artistSources:song.artistSources,selectionGenre:song.selectionGenre,releaseYear:song.releaseYear,tier:song.tier,genrePosition:song.genrePosition};
+          return {...track,popRock:song.popRock,sources:song.sources,artistSources:song.artistSources,selectionGenre:song.selectionGenre,releaseYear:song.releaseYear,tier:song.tier,genrePosition:song.genrePosition};
         }
         break;
       }catch{

@@ -27,8 +27,8 @@ export function supportsGenre(s:Song,g:string){
   return true;
 }
 const tags:Record<string,RegExp>={
-  rock:/\b(rock|metal|grunge|punk)\b/, 'rock en espanol':/\brock (latino|en espanol)\b/,
-  pop:/\bpop\b/,reggaeton:/\b(reggaeton|regueton)\b/,
+  rock:/\b(rock|metal|grunge|punk)\b/,
+  reggaeton:/\b(reggaeton|regueton)\b/,
   vallenato:/\bvallenat\w*\b/,colombiano:traditional,
   classical:/\b(classical|clasica)\b/,soundtrack:/\b(soundtracks?|banda sonora)\b/,
   electronic:/\b(electronic\w*|dance|techno|house)\b/,edm:/\b(dance|electronic\w*)\b/,
@@ -36,13 +36,68 @@ const tags:Record<string,RegExp>={
 };
 const broad:Record<string,RegExp>={
   punk:/rock/,metal:/rock/,grunge:/rock|alternative/,indie:/alternative|alternativ[ao]|rock|pop/,
-  alternative:/alternativ[ao]/,'k pop':/pop/,disco:/dance|pop/,funk:/r b|soul/,soul:/r b/,
+  alternative:/alternativ[ao]/,disco:/dance|pop/,funk:/r b|soul/,soul:/r b/,
   bluegrass:/country/,ska:/reggae|punk|rock/,house:/dance|electronic/,techno:/dance|electronic/,
-  'rock en espanol':/rock/, 'cumbia villera':/cumbia/,popular:/regional mexican|ranchera/,
+  'cumbia villera':/cumbia/,popular:/regional mexican|ranchera/,
   nortena:/regional mexican/,ranchera:/regional mexican/
 };
 const latin=new Set(['popular','reggaeton','vallenato','bachata','cumbia','salsa','merengue','tango','ranchera','nortena','cumbia villera','colombiano']);
 const generic=/^(latin|latina|latino|latin music|world|musicas del mundo|tropical|musica tropical)$/;
+// Una categoría específica prevalece sobre la etiqueta general del mismo disco.
+const latinLabel=/\b(?:latin[oa]?|en espanol|spanish|hispan[oa]|castellano|reggaeton|tropical)\b/;
+const kLabel=/\b(?:k ?pop|korean pop|pop coreano)\b/;
+const jLabel=/\b(?:j ?pop|japanese pop|pop japones)\b/;
+const asianLabel=/\b(?:asiatic[ao]|asian|asia)\b/;
+const crossover=/\b(?:pop ?rock|rock ?pop)\b/;
+const families=new Set(['pop','rock','rock en espanol','pop latino','k pop','j pop']);
+
+export function suitablePlaylist(g:string,title:string){
+  if(!families.has(g))return true;
+  const k=kLabel.test(title), j=jLabel.test(title);
+  if(g==='k pop')return k&&!j;
+  if(g==='j pop')return j&&!k;
+  if(k||j||asianLabel.test(title))return false;
+  if(g==='pop latino'||g==='rock en espanol')return latinLabel.test(title);
+  if(latinLabel.test(title)||/\b(?:exitos|nuevos|clasicos|argentin[oa]|mexican[oa]|colombian[oa]|espana|mexico|argentina|colombia)\b/.test(title))return false;
+  return g==='pop'||!/\bpop\b/.test(title)&&!crossover.test(title);
+}
+
+// Señales del tema, sin inferir el idioma por el país del intérprete.
+function spanishTitle(title:string){
+  const core=title.split(/[([]|\s[-–—]\s/)[0];
+  return /[¿¡ñ]/i.test(core)||/\b(?:en la|en el|de la|a la|al|el|los|las|una|del|que|para|conmigo|contigo|quiero|eres|amor|corazon|besos?|vida|cuando|donde|nunca|siempre|mujer|suenos?|noche|quieres|ojos|estoy|tienes|como|desde|hasta|quien|fuiste|estar|siento|por|dime|nadie|todo|nada|tu|tus|mis|sin ti|te amo|mi|esta|esa|ese)\b/.test(clean(core));
+}
+export function familyMatch(g:string,labels:string[],track:Song,sources=0,popRock=false){
+  const has=(pattern:RegExp)=>labels.some(l=>pattern.test(l));
+  const pop=has(/\bpop\b/), rock=has(/\brock\b/);
+  const mixed=(popRock && rock)||has(crossover)||(pop&&rock);
+  const k=has(kLabel),j=has(jLabel);
+  const asian=has(asianLabel);
+  const latinTag=has(latinLabel);
+  // El disco ayuda con títulos ambiguos. Una pista en inglés puede compartir disco con otra en español.
+  const english=/\b(?:the|you|your|me and|with|my|love|is|when|whenever|wherever|what|who|how|this|that|and|are|i|we|they|she|he|it|of|in|on|to|for|don t)\b/.test(clean(track.name.split(/[([]/)[0]));
+  const spanish=spanishTitle(track.name)||(!english && spanishTitle(track.albumName??''));
+  const korean=/[\uac00-\ud7af]/.test(track.name);
+  const japanese=/[\u3040-\u30ff]/.test(track.name);
+  if(g==='k pop'||g==='j pop'){
+    if(latinTag || (g==='k pop'?j||japanese:k||korean))return false;
+    if(g==='k pop'?k:j)return true;
+    if(mixed||spanish)return false;
+    return sources>0 && (asian || (pop && (g==='k pop'?korean:japanese)));
+  }
+  if(k||j||asian||korean||japanese)return false;
+  const latin=latinTag||spanish;
+  if(g==='pop')return !latin && (pop||mixed);
+  if(g==='rock')return !latin && !mixed && tags.rock.test(labels.join(' '));
+  if(g==='pop latino'){
+    if(has(/\b(?:latin pop|pop latin[oa]?|pop en espanol|spanish pop)\b/))return true;
+    return latin && (pop||mixed||sources>=2 && labels.every(l=>generic.test(l)));
+  }
+  if(mixed||pop)return false;
+  if(has(/\b(?:rock latin[oa]?|latin rock|rock en espanol|spanish rock)\b/))return true;
+  return (rock || has(/\b(?:alternativ[ao]|alternative|metal|punk)\b/)) &&
+    (latin || (sources>=2 && !!belongs(g,track.artist)));
+}
 export async function genreMatch(song:Song,track:Song,albumId?:number){
   const g=clean(song.selectionGenre??'');
   if(excludedRecording(track)||!albumId)return false;
@@ -53,6 +108,7 @@ export async function genreMatch(song:Song,track:Song,albumId?:number){
     if(!g)return true;
     const labels:string[]=data.data.data.map((x:any)=>clean(x.name??'')).filter(Boolean);
     if(!labels.length)return false;
+    if(families.has(g))return familyMatch(g,labels,track,song.sources,song.popRock);
     const known=belongs(g,track.artist);
     const consensus=(song.sources??0)>=2;
     const corroborated=known||consensus||(song.artistSources??0)>=2;

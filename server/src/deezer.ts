@@ -1,5 +1,5 @@
 import {musicMetadata} from './musicMetadata.js';
-import {validVersion,excludedRecording} from './songRules.js';
+import {clean,validVersion,excludedRecording} from './songRules.js';
 import type {Fact} from './musicHistory.js';
 import {releaseKey} from './factRotation.js';
 import { fisherYatesShuffle } from './shuffle.js';
@@ -939,27 +939,17 @@ export async function searchArtists(query: string, limit: number = 10): Promise<
   }
 }
 
+const genreOptions = [...new Set(['colombiano','rock','rock en español','pop','pop latino','k-pop','j-pop',
+  ...Object.keys(GENRE_ARTISTS).filter(g=>g!=='rock en espanol')])];
+
 export async function getTopGenres(limit: number = 20): Promise<string[]> {
-  // Obtener solo los géneros que están en GENRE_ARTISTS
-  const genres = ['colombiano',...Object.keys(GENRE_ARTISTS)];
-  console.log(`Returning ${Math.min(genres.length, limit)} genres from GENRE_ARTISTS`);
-  return genres.slice(0, limit);
+  return genreOptions.slice(0,limit);
 }
 
 export async function searchGenres(query: string): Promise<string[]> {
-  // Buscar géneros solo en GENRE_ARTISTS
-  if (!query || query.length < 1) {
-    return getTopGenres(30);
-  }
-
-  console.log(`Searching genres for query: ${query}`);
-  
-  // Filtrar géneros según la búsqueda
-  const genres = ['colombiano',...Object.keys(GENRE_ARTISTS)]
-    .filter((g: string) => g.includes(query.toLowerCase()));
-  
-  console.log(`Found ${genres.length} genres matching "${query}"`);
-  return genres;
+  const key=clean(query??'').replaceAll(' ','');
+  if(!key)return getTopGenres(30);
+  return genreOptions.filter(g=>clean(g).replaceAll(' ','').includes(key));
 }
 
 // Perfil para Versus. No pide pistas adicionales.

@@ -1,5 +1,6 @@
 export interface Song {
   selectionGenre?:string;
+  popRock?:boolean;
   sources?:number;
   artistSources?:number;
   manual?:boolean;
