@@ -1,3 +1,4 @@
+import {rememberSelection,recentSelections} from './recentSelections';
 import './catalogNotice.css';
 import { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react';
 import { socket, SERVER_URL } from './socket';
@@ -408,10 +409,11 @@ function App() {
       setCurrentScreen('loading');
     });
 
-    const receiveRound = ({ round, clock, totalRounds: total, currentYear, currentDecade, selectionType, mode }: {
-      round: Round; clock: RoundClock; totalRounds: number; currentYear?: number | null; currentDecade?: number | null;
+    const receiveRound = ({ memory, round, clock, totalRounds: total, currentYear, currentDecade, selectionType, mode }: {
+      memory?:[string,string[]][]; round: Round; clock: RoundClock; totalRounds: number; currentYear?: number | null; currentDecade?: number | null;
       selectionType: GameConfig['selectionType']; mode: GameConfig['mode'];
     }) => {
+      if(memory)rememberSelection(memory,round.roundNumber===1||selectionType==='year'||selectionType==='decade');
       setCatalogNotice('');
       updateClock(clock);
       setCurrentRound(round);
@@ -445,8 +447,20 @@ function App() {
       setVotes(newVotes);
     });
 
-    socket.on('round-ended', () => {
-      console.log('[App] round-ended recibido del servidor');
+    socket.on('round-ended', (cover?:string) => {
+      if(cover && /^https:\/\/[^/]+\.dzcdn\.net\//i.test(cover)){
+        const next=new Image();
+        next.src=cover;
+        void next.decode?.().catch(()=>{});
+      }
+      // Abrir la conexión al CDN sin adelantar la reproducción.
+      if(cover && !document.querySelector('link[data-preview-host]')){
+        const hint=document.createElement('link');
+        hint.rel='preconnect';
+        hint.href='https://cdnt-preview.dzcdn.net';
+        hint.dataset.previewHost='true';
+        document.head.appendChild(hint);
+      }
       showVoteResults();
     });
 
@@ -605,7 +619,7 @@ function App() {
               } as GameConfig;
               setGameConfig(finalConfig);
               navigateTo('loading');
-              socket.emit('start-game', { roomId: room!.id, config: finalConfig });
+              socket.emit('start-game', { roomId: room!.id, config: finalConfig, recent: recentSelections(finalConfig) });
             } else if (type === 'decade') {
               const finalConfig = { 
                 ...config, 
@@ -614,7 +628,7 @@ function App() {
               } as GameConfig;
               setGameConfig(finalConfig);
               navigateTo('loading');
-              socket.emit('start-game', { roomId: room!.id, config: finalConfig });
+              socket.emit('start-game', { roomId: room!.id, config: finalConfig, recent: recentSelections(finalConfig) });
             } else if (type === 'versus') {
               setGameConfig(config);
               navigateTo('versus-select');
@@ -627,7 +641,7 @@ function App() {
           onSelect={(genre) => {
             const config = { ...gameConfig, genre } as GameConfig;
             navigateTo('loading');
-            socket.emit('start-game', { roomId: room!.id, config });
+            socket.emit('start-game', { roomId: room!.id, config, recent: recentSelections(config) });
           }}
         />;
 
@@ -636,7 +650,7 @@ function App() {
           onSelect={(artist) => {
             const config = { ...gameConfig, artist } as GameConfig;
             navigateTo('loading');
-            socket.emit('start-game', { roomId: room!.id, config });
+            socket.emit('start-game', { roomId: room!.id, config, recent: recentSelections(config) });
           }}
         />;
 
@@ -648,7 +662,7 @@ function App() {
           onSelect={(versusConfig) => {
             const config = { ...gameConfig, versusConfig } as GameConfig;
             navigateTo('loading');
-            socket.emit('start-game', { roomId: room!.id, config });
+            socket.emit('start-game', { roomId: room!.id, config, recent: recentSelections(config) });
           }}
         />;
 

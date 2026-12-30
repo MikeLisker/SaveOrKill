@@ -132,8 +132,8 @@ export function buildDeck(catalog: Catalog, count: number, history: Set<string>[
 }
 
 export function recency(song:Song,history:Set<string>[]){
-  const age=history.findIndex(game=>game.has(identity(song)) || !!song.isrc && game.has('isrc:'+song.isrc));
-  return [0,.05,.15,.40][age]??1;
+  const age=history.findIndex(game=>game.has(identity(song)) || game.has('id:'+song.id) || !!song.isrc && game.has('isrc:'+song.isrc) || !!song.selectionGenre && game.has('title:'+identity(song).split('/')[1]));
+  return [0,.025,.08,.20][age]??1;
 }
 
 export function roomHistory(room:Room){return recent.get(room)??[]}
@@ -155,9 +155,7 @@ export function rememberRound(room: Room, songs: Song[], first: boolean, groups:
   const record=(history:Set<string>[],items:Song[],start:boolean)=>{
     if(start||!history.length)history.unshift(new Set());
     for(const s of items){
-      history[0].add(identity(s));
-      history[0].add('artist:'+clean(s.artist));
-      if(s.isrc)history[0].add('isrc:'+s.isrc);
+      for(const k of historyKeys(s))history[0].add(k);
     }
     return history.slice(0,4);
   };
@@ -170,4 +168,23 @@ export function rememberRound(room: Room, songs: Song[], first: boolean, groups:
   }
   while(map.size>160)map.delete(map.keys().next().value!);
   scoped.set(room,map);
+}
+
+// Solo claves musicales, sin datos de jugadores, enlaces o canciones futuras.
+export function resumeSelections(room:Room,input:unknown){
+  if(!Array.isArray(input))return;
+  const map=scoped.get(room)??new Map<string,Set<string>[]>();
+  for(const pair of input.slice(0,66)){
+    if(!Array.isArray(pair))continue;
+    const [key,history]=pair;
+    if(typeof key!=='string'||key.length>110||map.has(key)||!Array.isArray(history)||!history.length)continue;
+    const games=history.slice(0,4).filter(Array.isArray).map(row=>new Set<string>(
+      row.slice(0,600).filter((x:unknown)=>typeof x==='string'&&x.length<=256)));
+    if(games.length&&map.size<160)map.set(key,games);
+  }
+  scoped.set(room,map);
+}
+export function historyKeys(s:Song){
+  return [identity(s),'artist:'+clean(s.artist),'id:'+s.id,...(s.isrc?['isrc:'+s.isrc]:[]),
+    ...(s.selectionGenre?['title:'+identity(s).split('/')[1]]:[])];
 }

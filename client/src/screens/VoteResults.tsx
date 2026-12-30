@@ -1,3 +1,4 @@
+import {TrackGrid,TrackText} from '../components/TrackGrid';
 import HostWait from '../components/HostWait';
 import {Check,X} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -18,6 +19,12 @@ interface VoteResultsProps {
 }
 
 export default function VoteResults({ mode, round, votes, players, isHost, totalRounds, onNextRound, onEndGame }: VoteResultsProps) {
+  const [advancing,setAdvancing]=useState(false);
+  useEffect(()=>{
+    if(!advancing)return;
+    const id=setTimeout(()=>setAdvancing(false),2500);
+    return ()=>clearTimeout(id);
+  },[advancing]);
   const [revealing,setRevealing]=useState(votes.length>0);
   const stage=useRef<HTMLElement>(null);
   useEffect(()=>{
@@ -34,6 +41,8 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
       if(!regroup) return;
       const moving=[panel.querySelector('h1')!, ...survivors];
       const start=moving.map(el=>el.getBoundingClientRect());
+      const grid=panel.querySelector<HTMLElement>('.songs-voting-grid')!;
+      grid.style.setProperty('--slot-width',survivors[0].getBoundingClientRect().width+'px');
       panel.classList.add('regrouped');
       if(reduced) return;
       const end=moving.map(el=>el.getBoundingClientRect());
@@ -94,17 +103,17 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
     const tied=Array.from(counts.values()).filter(n=>n===maxVotes).length>1;
     return <section ref={stage} className="round-reveal" data-all-out={!round.songs.some(song=>saved(counts.get(song.id)??0))} role="status">
       <h1>{round.yearLabel ? 'Año '+round.yearLabel : 'Ronda '+round.roundNumber}{tied && ' · Empate'}</h1>
-      <div className="reveal-covers" data-count={round.songs.length} style={{'--songs':round.songs.length} as React.CSSProperties}>
+      <TrackGrid count={round.songs.length}>
         {round.songs.map(song=>{
           const keep=saved(counts.get(song.id)??0);
           const Icon=keep?Check:X;
-          return <div className="reveal-song" key={song.id} data-saved={keep}>
-            <div className="reveal-art"><img src={song.albumArt} alt=""/><Icon strokeWidth={3}/></div>
-            <strong>{song.name}</strong>
-            <b>{keep?'Salvada':'Eliminada'}</b>
+          return <div className="song-slot reveal-song" key={song.id} data-saved={keep}>
+            <div className="song-card"><div className="song-art reveal-art"><img src={song.albumArt} alt=""/><Icon strokeWidth={3}/></div>
+            <h3><TrackText text={song.name}/></h3>
+            <b>{keep?'Salvada':'Eliminada'}</b></div>
           </div>;
         })}
-      </div>
+      </TrackGrid>
     </section>;
   }
 
@@ -145,7 +154,7 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
 
                       <div className="vote-card-song-info">
                         <div style={{ fontWeight: 700, fontSize: 'clamp(0.75rem, 1.6vw, 0.95rem)', marginBottom: 'clamp(0.05rem, 0.15vw, 0.1rem)', wordBreak: 'break-word', lineHeight: '1.2', color: '#fbf4fe' }}>
-                          {item.song.name}
+                          <TrackText text={item.song.name}/>
                         </div>
                         <div style={{ fontSize: 'clamp(0.65rem, 1.1vw, 0.8rem)', opacity: 0.75, fontWeight: 500 }}>
                           {item.song.artist}
@@ -193,8 +202,8 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
       {isHost && (
         <div className="btn-row" style={{ marginTop: 'var(--space-md)', maxWidth: 600, marginInline: 'auto' }}>
           {round.roundNumber < totalRounds && (
-            <button type="button" className="btn btn--primary" onClick={onNextRound}>
-              Siguiente Ronda
+            <button type="button" className="btn btn--primary" disabled={advancing} onClick={()=>{setAdvancing(true);onNextRound()}}>
+              {advancing?'Entrando…':'Siguiente Ronda'}
             </button>
           )}
           {onEndGame && (

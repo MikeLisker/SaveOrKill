@@ -48,3 +48,22 @@ test('Reconoce el vencimiento de los enlaces sin esperar a pulsar siguiente',()=
 test('No lee ft dentro de un nombre como Swift',()=>{
  assert.deepEqual(artists({artist:'Taylor Swift',name:'Taylor Swift Song'}),['taylor swift']);
 });
+
+test('El anfitrión puede cambiar de sala sin perder la rotación por selección',async()=>{
+  const {resumeSelections,historyKeys}=await import('../dist/artistMode.js');
+  const room={};
+  const original={id:'1',artist:'Grupo A',name:'Tema',selectionGenre:'rock'};
+  const cover={...original,id:'2',artist:'Grupo B'};
+  resumeSelections(room,[['genre:rock',[historyKeys(original)]]]);
+  assert.equal(recency(cover,selectionHistory(room,'genre:rock')),0);
+  assert.equal(recency(cover,selectionHistory(room,'genre:pop')),1);
+  assert.equal(recency(original,selectionHistory({},'genre:rock')),1);
+  resumeSelections(room,[['genre:rock',[['artist:otro']]]]);
+  assert.equal(recency(original,selectionHistory(room,'genre:rock')),0);
+});
+test('Solo se registran las canciones ya presentadas, sin información de jugadores',async()=>{
+  const {historyKeys}=await import('../dist/artistMode.js');
+  const keys=historyKeys({id:'3',name:'Tema',artist:'Grupo',albumArt:'private',previewUrl:'secret'});
+  assert.ok(keys.includes('id:3'));
+  assert.ok(keys.every(key=>!key.includes('private')&&!key.includes('secret')));
+});

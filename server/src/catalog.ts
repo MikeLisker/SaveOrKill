@@ -1,3 +1,4 @@
+import {fisherYatesShuffle} from './shuffle.js';
 import {periodMatch,chartYear,genreMatch,supportsGenre} from './classification.js';
 import axios from 'axios';
 import type {Song} from './types.js';
@@ -34,7 +35,8 @@ async function batches<T,R>(entries:T[],size:number,fn:(x:T)=>Promise<R>){
 export async function genreSongs(genre:string,needed:number):Promise<Song[]> {
   const key=clean(genre);
   const terms=searches[key]??[genre,genre+' hits',genre+' classics'];
-  const lists=await batches(terms,3,async q=>{
+  const queries=key==='colombiano'?terms:[...new Set([...terms,genre+' clásicos',genre+' éxitos',genre+' nuevos'])];
+  const lists=await batches(queries,3,async q=>{
     const rows=await list('/search/playlist',{q,limit:25});
     const names=key==='colombiano'?['colombia']:key==='popular'?['popular colombiana','popular colombiano']:key==='rock en espanol'?['rock en espanol','rock latino']:[key,clean(q.split(/ hits| classics/)[0])];
     return rows.filter(p=>{
@@ -44,8 +46,10 @@ export async function genreSongs(genre:string,needed:number):Promise<Song[]> {
     }).sort((a,b)=>(b.nb_fans||0)-(a.nb_fans||0));
   });
   const ids=new Set<number>();
-  const maxLists=key==='colombiano'?20:12;
-  for(let i=0;i<25 && ids.size<maxLists;i++) for(const group of lists){
+  const maxLists=key==='colombiano'?20:18;
+  // Conservar las fuentes principales y rotar las secundarias.
+  for(const group of lists)group.splice(2,group.length,...fisherYatesShuffle(group.slice(2)));
+  for(let i=0;i<25 && ids.size<maxLists;i++) for(const group of fisherYatesShuffle(lists)){
     if(group[i] && ids.size<maxLists)ids.add(group[i].id);
   }
   const pages=await batches([...ids],3,id=>list('/playlist/'+id+'/tracks',{limit:100}));
@@ -66,7 +70,7 @@ export async function genreSongs(genre:string,needed:number):Promise<Song[]> {
     for(const name of performers)presence.set(name,(presence.get(name)??0)+1);
   }
   // Evitar que una única lista genérica introduzca éxitos internacionales.
-  const consensus=['colombiano','reggaeton','vallenato'].includes(key);
+  const consensus=key==='colombiano';
   const candidates=unique([...rows.values()]
     .filter(row=>!consensus || (presence.get(clean(row.song.artist))??0)>=2 || (key==='colombiano' && /bambuco|porro|cumbia|gaita|joropo|carranga|vallenato|folclor/.test(clean(row.song.albumName??''))))
     .sort((a,b)=>b.count-a.count || (b.song.rank??0)-(a.song.rank??0)).map(x=>({...x.song,sources:x.count,artistSources:presence.get(clean(x.song.artist))})));

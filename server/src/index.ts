@@ -1,6 +1,8 @@
 // Carga server/.env antes que nada: sin esto, SPOTIFY_CLIENT_ID/SECRET
 // nunca llegaban a process.env aunque el archivo existiera.
 import 'dotenv/config';
+import {resumeSelections} from './artistMode.js';
+import {roundMemory,nextArt} from './musicEngine.js';
 import { prepareStory, prepareEditions } from './summary.js';
 import { randomUUID } from 'node:crypto';
 import { versusOrder, gameStats, recordTime, restoreVoter, countRound, finishHighlight, highlights, resetHighlight } from './highlight.js';
@@ -209,7 +211,7 @@ function endRound(roomId: string) {
     countRound(room);
   }
   console.log(`[round] Fin de ronda en sala ${roomId}`);
-  io.to(roomId).emit('round-ended');
+  io.to(roomId).emit('round-ended',room?nextArt(room):undefined);
 }
 
 const advancing = new WeakSet<Room>();
@@ -239,6 +241,7 @@ function sendRound(room: Room, round: Round, event: 'game-started' | 'new-round'
   // Primera ronda manual. Las siguientes arrancan en el mismo mensaje.
   if (offset > 0) previewStart.set(round, Date.now());
   io.to(room.id).emit(event, {
+    memory:roundMemory(room,round.roundNumber),
     clock: roundClock(round),
     round, totalRounds: room.totalRounds, mode: config.mode, selectionType: config.selectionType,
     currentYear: config.selectionType === 'year' && config.yearRange ? config.yearRange.start + offset : null,
@@ -380,9 +383,10 @@ io.on('connection', (socket) => {
   socket.on('join-room', join);
   socket.on('reconnect-room', join);
 
-  socket.on('start-game', async ({ roomId, config }: { roomId: string; config: GameConfig }) => {
+  socket.on('start-game', async ({ roomId, config, recent }: { roomId: string; config: GameConfig; recent?:unknown }) => {
     const room = hosted(roomId);
     if (!room || room.isGameStarted || advancing.has(room)) return;
+    resumeSelections(room,recent);
     resetHighlight(room);
     void prepareStory(room, config, () => {
       if (highlights.has(room) && gameManager.getRoom(roomId) === room) {

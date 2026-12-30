@@ -1,3 +1,4 @@
+import {TrackGrid,TrackText} from '../components/TrackGrid';
 import HostWait from '../components/HostWait';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { socket } from '../socket';
@@ -155,7 +156,7 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
       )}
 
       {showingPreview && currentPreviewIndex >= 0 && currentPreviewIndex < round.songs.length && (
-        <section className="live-clip" data-starting={currentPreviewIndex === 0 && status === 'loading'} data-entering={currentPreviewIndex === 0 && status === 'playing'} data-ending={
+        <section className="live-clip" data-entering={currentPreviewIndex === 0} data-ending={
           currentPreviewIndex === round.songs.length - 1 && status === 'playing' && clip.remainingMs <= 320
         }>
           {/* Conserva la portada anterior durante el fundido y prepara solo la siguiente. */}
@@ -173,8 +174,8 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
           </div>
           <div className="live-info">
             <div key={currentPreviewIndex} className={currentPreviewIndex > 0 ? 'clip-enter' : undefined}>
-              <h3>{song.name}</h3>
-              <p>{song.artist}</p>
+              <h3><TrackText text={song.name}/></h3>
+              <p><TrackText text={song.artist}/></p>
             </div>
             <div role="status" className="clip-status">
               {status === 'blocked' || status === 'failed' ? (
@@ -227,20 +228,8 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
             </p>
           )}
 
-          <div className="songs-wrap" style={{
-            display: 'flex',
-            justifyContent: 'center',
-            width: '100%',
-            padding: '0 clamp(0.5rem, 2vw, 1rem)',
-            marginBottom: 'clamp(1rem, 2vw, 1.5rem)'
-          }}>
-            <div className={`songs-voting-grid songs-grid-count-${round.songs.length}`} style={{
-              justifyContent: 'center',
-              justifyItems: 'center',
-              width: '100%',
-              margin: '0 auto'
-            }}>
-              {round.songs.map((song) => {
+          <TrackGrid count={round.songs.length}>
+            {round.songs.map((song) => {
               const voteCount = voteCounts[song.id] || 0;
               const isSelected = myVote === song.id;
               const isEliminate = gameMode === 'eliminate';
@@ -361,14 +350,13 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
                     )}
                   </div>
 
-                  <h3>{song.name}</h3>
-                  <p>{song.artist}</p>
+                  <h3><TrackText text={song.name}/></h3>
+                  <p><TrackText text={song.artist}/></p>
                 </div>
                 </div>
               );
             })}
-            </div>
-          </div>
+          </TrackGrid>
 
           {!votingStarted && playingPreviewId && (status === 'failed' || status === 'blocked') && (
             <span role="status">Toca de nuevo para reintentar el audio.</span>

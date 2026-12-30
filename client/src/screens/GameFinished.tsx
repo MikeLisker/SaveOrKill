@@ -1,3 +1,4 @@
+import {TrackText} from '../components/TrackGrid';
 import HostWait from '../components/HostWait';
 import { Check, X, RotateCcw, Users, Layers } from 'lucide-react';
 import type { GameMode, Round } from '../types';
@@ -39,7 +40,7 @@ function VoteTimes({ fastest, duel, ranked, unranked = [], awards, best, affinit
       {rows.length === 2 && <div>{affinity ? 'Coincidieron en ' + affinity.same + ' de ' + affinity.shared + (affinity.shared === 1 ? ' ronda' : ' rondas') : 'Sin rondas votadas en común'}</div>}
       {duel && fastest && rows.length === 1 && <div className="duel-fastest">
         <img src={fastest.albumArt} alt="" />
-        <div><b>Tu voto más rápido</b><strong>{fastest.name}</strong><small>{fastest.artist} · {(fastest.ms/1000).toFixed(2).replace('.', ',')} s</small></div>
+        <div><b>Tu voto más rápido</b><strong><TrackText text={fastest.name}/></strong><small>{fastest.artist} · {(fastest.ms/1000).toFixed(2).replace('.', ',')} s</small></div>
       </div>}
       {best != null && <div>Tu voto más rápido · {(best/1000).toFixed(2).replace('.', ',')} s</div>}
       {rows.length <= 2 && <small>Tiempo medio de voto</small>}
@@ -128,7 +129,7 @@ export default function GameFinished({ stats, highlight, isHost, round, mode, pl
           {!duel && featured && (
             <div className="finale-song">
               <span>{speedy ? quickLabel : <>La más votada · {highlight?.votes} {highlight?.votes === 1 ? 'voto' : 'votos'}</>}</span>
-              <strong>{featured.name}</strong>
+              <strong><TrackText text={featured.name}/></strong>
               {featured.artist}
               {speedy && <small>{quickTime}</small>}
             </div>

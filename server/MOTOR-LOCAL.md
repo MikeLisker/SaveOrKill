@@ -25,7 +25,7 @@ Los argumentos son modo, selección, partidas en la misma sala, rondas y cancion
 
 - firstMs mide la preparación de todas las rondas antes de iniciar. elapsedMs incluye todas las rondas seguidas sin escuchar ni votar.
 - close cuenta repeticiones del artista principal antes de tres rondas. La separación es preferente y se relaja cuando escasean alternativas.
-- overlaps compara con la partida anterior. La selección resta peso según las últimas cuatro partidas de esa selección en la sala, incluso si hubo partidas de otros géneros entre ellas. Al cerrar la sala se pierde la memoria.
+- overlaps compara con la partida anterior. La selección resta peso según las últimas cuatro partidas de esa selección en la sala, incluso si hubo partidas de otros géneros entre ellas. El navegador conserva las cuatro partidas recientes de cada selección en localStorage. Al crear otra sala desde el mismo origen, el anfitrión aporta solo las selecciones de la partida. Cada navegador y puerto mantiene su propio historial. En navegación privada o con almacenamiento deshabilitado puede perderse al cerrar la sesión.
 - distribution muestra tramos de popularidad en Género y Década, y los grupos 1–10, 11–25, 26–50 y álbumes en Artista. Año sortea sin cuotas de popularidad y favorece las listas manuales.
 
 ## Validación
@@ -50,6 +50,6 @@ Para probar el juego solo en este equipo, compila también client sin VITE_SERVE
 
 ```powershell
 $env:LOCAL_ONLY='1'
-$env:PORT='3038'
+$env:PORT='3039'
 npm start
 ```

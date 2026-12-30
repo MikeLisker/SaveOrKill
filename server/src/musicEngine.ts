@@ -1,6 +1,6 @@
 import type {GameConfig,Room,Song} from './types.js';
 import {genreSongs,periodSongs,resolveTrack} from './catalog.js';
-import {artistDeck,recency,selectionHistory,rememberRound} from './artistMode.js';
+import {artistDeck,historyKeys,recency,selectionHistory,rememberRound} from './artistMode.js';
 import {clean,keys,unique} from './songRules.js';
 import {fisherYatesShuffle} from './shuffle.js';
 
@@ -94,8 +94,9 @@ export function artistWeight(distance:number){
 }
 function choose(plan:Plan,pool:Song[],round:number,chosen:Song[],history:Set<string>[]){
   const weights=new Map(pool.map(s=>[s,recency(s,history)]));
-  const fresh=pool.filter(s=>weights.get(s)!>0);
-  if(fresh.length)pool=fresh;
+  // Agotar material nuevo antes de recuperar una selección anterior.
+  const best=Math.max(...weights.values());
+  if(best>=0)pool=pool.filter(s=>weights.get(s)===best);
   if(plan.type==='artist'){
     const album=chosen.at(-1)?.albumName;
     return pool.slice(0,chosen.length?3:1).find(s=>!album||s.albumName!==album)??pool[0];
@@ -118,16 +119,17 @@ function choose(plan:Plan,pool:Song[],round:number,chosen:Song[],history:Set<str
     groups.get(key)!.push(song);
   }
   const score=(s:Song)=>{
-    const hit=plan.type==='year'?1:[1,.55,.20][s.tier??1];
+    const hit=plan.type==='year'?1:[1,.83,.62][s.tier??1];
     return (s.manual?1.8:1)*Math.max(.005,weights.get(s)!)*hit;
   };
   const options=draw([...groups.values()],songs=>{
     const a=clean(songs[0].artist);
     const previous=history.findIndex(h=>h.has('artist:'+a));
     const novelty=[.12,.35,.60,.85][previous]??1;
-    return novelty*Math.max(...songs.map(s=>Math.max(.01,artistWeight(distance(s)))*score(s)));
+    const variety=plan.type==='genre'?Math.min(1,Math.sqrt(songs.length/5)):1;
+    return variety*novelty*Math.max(...songs.map(s=>Math.max(.01,artistWeight(distance(s)))*score(s)));
   });
-  return options && draw(options,s=>score(s)*(plan.type==='year'?1:[1,.45,.18][s.tier??1]));
+  return options && draw(options,s=>score(s)*(plan.type==='year'?1:[1,.85,.70][s.tier??1]));
 }
 async function prepareRound(room:Room,plan:Plan,round:number){
   const config=room.gameConfig!;
@@ -179,6 +181,13 @@ async function prepareRound(room:Room,plan:Plan,round:number){
   return {songs:fisherYatesShuffle(picked),order,groups};
 }
 
+export function roundMemory(room:Room,round:number){
+  const groups=plans.get(room)?.rounds[round-1]?.groups;
+  return groups?[...groups].map(([key,songs])=>[key,songs.flatMap(historyKeys)]):[];
+}
+export function nextArt(room:Room){
+  return plans.get(room)?.rounds[room.currentRound?.roundNumber??0]?.songs[0]?.albumArt;
+}
 export function nextSongs(room:Room,round:number){
   const plan=plans.get(room);
   const ready=plan?.rounds[round-1];
