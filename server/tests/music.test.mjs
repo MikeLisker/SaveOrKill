@@ -24,10 +24,10 @@ test('Cuotas y redistribución para catálogos pequeños',()=>{
 });
 
 const config={mode:'save',selectionType:'genre',genre:'colombiano',songsPerRound:3,totalRounds:6};
-function track(i){return {id:10000+i,album:{id:980},title:'Tema '+i,preview:'https://cdnt-preview.dzcdn.net/fake',rank:i,artist:{name:GENRE_ARTISTS.colombiano[i%60]}}}
+function track(i){return {id:10000+i,album:{id:980},title:'Tema '+i,preview:'https://cdnt-preview.dzcdn.net/fake',rank:i,artist:{name:GENRE_ARTISTS.colombiano[i%GENRE_ARTISTS.colombiano.length]}}}
 function mockLists(url,params){
   if(url.includes('/search/artist'))return {data:{data:[{name:params.q,id:GENRE_ARTISTS.colombiano.indexOf(params.q)+1}]}};
-  if(url.endsWith('/top'))return {data:{data:Array.from({length:8},(_,i)=>track(Number(url.split('/').at(-2))-1+i*60))}};
+  if(url.endsWith('/top'))return {data:{data:Array.from({length:8},(_,i)=>track(Number(url.split('/').at(-2))-1+i*GENRE_ARTISTS.colombiano.length))}};
 
   if(url.endsWith('/album/980'))return {data:{genres:{data:[{name:'Cumbia'}]}}};
   if(url.includes('/search/playlist'))return {data:{data:[22,23].map(id=>({id,title:'Fiesta Colombia',nb_tracks:90}))}};
@@ -79,6 +79,7 @@ test('Al terminar la carga no requiere red para avanzar y solo registra lo jugad
   assert.equal((await generateRound(room.id)).roundNumber,2);
   assert.equal(axios.get.mock.callCount(),calls);
   assert.equal(room.usedSongIds.size,12);
+  resetGame(room.id);
 });
 test('la cabecera debe corresponder a una muestra válida y no seguir redirecciones',async t=>{
   const {previewAvailable}=await import('../dist/catalog.js');
@@ -88,4 +89,75 @@ test('la cabecera debe corresponder a una muestra válida y no seguir redireccio
     axios.head.mock.mockImplementation(async()=>({status,headers:{'content-type':type}}));
     assert.equal(await previewAvailable(url),result);
   }
+});
+
+import {pendingRound} from '../dist/musicEngine.js';
+
+test('La tercera ronda espera solo su turno y el historial registra lo mostrado',async t=>{
+  let release,checks=0;
+  const gate=new Promise(resolve=>{release=resolve});
+  t.mock.method(axios,'get',async (url,{params})=>{
+    const hit=mockLists(url,params);
+    if(hit)return hit;
+    if(++checks>6)await gate;
+    return {data:track(Number(url.split('/').at(-1))-10000)};
+  });
+  const room=createRoom('QA','local',1),progress=[];
+  t.after(()=>{release();resetGame(room.id)});
+  assert.ok(await startGame(room.id,{...config},(i,n)=>progress.push([i,n])));
+  assert.deepEqual(progress,[[1,2],[2,2]]);
+  assert.equal(checks,6);
+  await generateRound(room.id);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(checks>6);
+  assert.equal((await generateRound(room.id)).roundNumber,2);
+  assert.equal(room.usedSongIds.size,6);
+  const next=generateRound(room.id);
+  release();
+  assert.equal((await next).roundNumber,3);
+  await pendingRound(room,6);
+  assert.equal(room.usedSongIds.size,9);
+  assert.equal(checks,18);
+});
+
+test('Un catálogo agotado en segundo plano recorta solo las rondas pendientes y avisa una vez',async t=>{
+  let checks=0,notices=0;
+  t.mock.method(axios,'get',async(url,{params})=>mockLists(url,params)??{data:++checks<=6?track(Number(url.split('/').at(-1))-10000):{}});
+  const room=createRoom('QA','local',1);
+  t.after(()=>resetGame(room.id));
+  assert.ok(await startGame(room.id,{...config},undefined,()=>notices++));
+  await generateRound(room.id);
+  await generateRound(room.id);
+  assert.equal(await generateRound(room.id),null);
+  assert.equal(room.totalRounds,2);
+  assert.equal(notices,1);
+  assert.match(room.catalogNotice,/2 rondas completas de las 6/);
+});
+
+test('Cancelar una preparación no modifica una partida nueva en la misma sala',async t=>{
+  let release,checks=0;
+  const gate=new Promise(resolve=>{release=resolve});
+  t.mock.method(axios,'get',async(url,{params})=>{
+    const hit=mockLists(url,params);
+    if(hit)return hit;
+    if(++checks>6 && checks<=9)await gate;
+    return {data:track(Number(url.split('/').at(-1))-10000)};
+  });
+  const room=createRoom('QA','local',1);
+  t.after(()=>{release();resetGame(room.id)});
+  await startGame(room.id,{...config});
+  await generateRound(room.id);
+  const done=pendingRound(room,6);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(checks,9);
+  await generateRound(room.id);
+  const waiting=generateRound(room.id);
+  resetGame(room.id);
+  assert.equal(await waiting,null);
+  release();
+  assert.ok(await startGame(room.id,{...config,totalRounds:1}));
+  await done;
+  assert.equal(checks,12);
+  assert.equal(room.totalRounds,1);
+  assert.equal(room.usedSongIds.size,0);
 });

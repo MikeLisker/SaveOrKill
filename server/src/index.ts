@@ -3,7 +3,7 @@ import {reactionGate} from './reactions.js';
 // nunca llegaban a process.env aunque el archivo existiera.
 import 'dotenv/config';
 import {resumeSelections} from './artistMode.js';
-import {roundMemory,nextArt} from './musicEngine.js';
+import {roundMemory,nextArt,clearPlan,pendingRound} from './musicEngine.js';
 import { prepareStory, prepareEditions } from './summary.js';
 import { randomUUID } from 'node:crypto';
 import { versusOrder, gameStats, recordTime, restoreVoter, countRound, finishHighlight, highlights, resetHighlight } from './highlight.js';
@@ -399,6 +399,9 @@ io.on('connection', (socket) => {
       io.to(roomId).emit('game-loading', { loadedYears: 0, totalYears: 1 });
       const success = await gameManager.startGame(roomId, config,(loadedYears,totalYears)=>{
         io.to(roomId).emit('game-loading',{loadedYears,totalYears});
+      },()=>{
+        io.to(roomId).emit('round-limit',room.totalRounds);
+        io.to(roomId).emit('catalog-notice',room.catalogNotice);
       });
       const round = success ? await gameManager.generateRound(roomId) : null;
       if (gameManager.getRoom(roomId) !== room) return;
@@ -487,18 +490,22 @@ io.on('connection', (socket) => {
 
   socket.on('next-round', async ({ roomId }) => {
     const room = hosted(roomId);
-    if (!room?.currentRound || advancing.has(room)) return;
+    if (!room?.currentRound || advancing.has(room) || highlights.has(room)) return;
     if (!room.currentRound.timerStarted && !finished.has(room.currentRound)) return;
     advancing.add(room);
     countRound(room);
     clearRoundTimer(roomId);
     try {
+      if(pendingRound(room,room.currentRound.roundNumber+1)){
+        io.to(roomId).emit('catalog-notice','Preparando la siguiente ronda…');
+      }
       const round = await gameManager.generateRound(roomId);
-      if (gameManager.getRoom(roomId) !== room) return;
+      if (gameManager.getRoom(roomId) !== room || highlights.has(room)) return;
       if (round) sendRound(room, round, 'new-round');
       else if(room.currentRound && room.currentRound.roundNumber<room.totalRounds){
         socket.emit('catalog-notice','No se pudo completar la ronda. Pulsa Siguiente ronda para reintentar.');
       } else {
+        clearPlan(room);
         io.to(roomId).emit('game-finished', finishHighlight(room), gameStats(room));
       }
     } finally {
@@ -508,9 +515,11 @@ io.on('connection', (socket) => {
 
   socket.on('end-game', ({ roomId }) => {
     const active = hosted(roomId);
-    if (!active || advancing.has(active)) return;
+    if (!active?.currentRound || highlights.has(active)) return;
+    if (advancing.has(active) && !pendingRound(active,active.currentRound.roundNumber+1)) return;
     console.log(`Host ended game in room ${roomId}`);
     clearRoundTimer(roomId);
+    clearPlan(active);
     io.to(roomId).emit('game-finished', finishHighlight(active), gameStats(active));
   });
 

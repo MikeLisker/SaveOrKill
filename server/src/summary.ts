@@ -34,7 +34,13 @@ export async function prepareStory(room: Room, config: GameConfig, notify?:()=>v
       if(topic.type!=='artist') return;
       const profile=await artistProfile(topic.name);
       if(stories.get(room)!==data || !profile) return;
-      if(config.selectionType==='versus' && profile.image) data.photos[i]=profile.image;
+      if(config.selectionType==='versus' && profile.image) {
+        data.photos[i]=profile.image;
+        if(data.result?.images && data.winner===undefined){
+          data.result.images[i]=profile.image;
+          data.notify?.();
+        }
+      }
       if(!profile.id || data.result?.fact) return;
       accept(room,data,i,await albumMilestones(profile.id,topic.name));
     };
@@ -83,7 +89,7 @@ export function story(room:Room,a:number,b:number):Result {
   if(!data) return {};
   if(data.result) return data.result;
   const duel=room.gameConfig?.selectionType==='versus';
-  if(duel && a===b) return data.result={};
+  if(duel && a===b) return data.result={images:[0,1].map(i=>data.photos[i]||data.covers[i][0]||'')};
   const side=!duel || (room.gameConfig?.mode==='eliminate'?a<b:a>b) ? 0 : 1;
   const selected=data.pools[side] && draw(data.keys[side],data.pools[side],data.tickets[side]);
   if(!selected) console.warn("[history] Esperando hito",room.gameConfig?.selectionType,side);

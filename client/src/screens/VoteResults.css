@@ -1,0 +1,58 @@
+.round-report{width:min(100%,62rem);text-align:center;display:grid;gap:clamp(14px,3vh,32px);grid-template-columns:minmax(0,1fr)}
+.round-report h1{margin:6px 0 0;font-size:clamp(1.9rem,min(8vw,6vh),4rem);line-height:1.08}
+.rr-kicker{display:flex;align-items:center;justify-content:center;gap:10px;font:800 .72rem var(--font-bold);text-transform:uppercase;letter-spacing:.12em}
+.rr-kicker::before,.rr-kicker::after{content:"";width:26px;height:1px;background:currentColor;opacity:.6}
+.rr-board{display:grid;grid-template-columns:minmax(0, .85fr) minmax(0,1.15fr);gap:12px clamp(18px,3vw,44px);align-items:center}
+.rr-board[data-single=true]{grid-template-columns:minmax(0,25rem);justify-content:center}
+.rr-board[data-tie=true]{grid-template-columns:repeat(2,minmax(0,1fr))}
+.rr-card{--ink:var(--color-eliminate);display:flex;align-items:center;gap:12px;text-align:left;min-width:0;padding:12px;border:1px solid #ffffff20;border-radius:18px;background:#ffffff0b}
+.rr-card[data-saved=true]{--ink:var(--color-save)}
+.rr-card[data-lead=true]{border-color:color-mix(in srgb,var(--ink) 46%,transparent);background:linear-gradient(145deg,color-mix(in srgb,var(--ink) 13%,transparent),#ffffff04);box-shadow:0 12px 30px #0002}
+.rr-board[data-single=false] .rr-card:not(.rr-feature){grid-column:2}
+.rr-board[data-tie=true] .rr-card:nth-child(odd){grid-column:1}
+.rr-art{position:relative;width:clamp(52px,8vh,80px);flex:none}
+.rr-art>img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;box-shadow:0 6px 18px #0004}
+.rr-info{min-width:0;flex:1;color:#d4cad7;font-size:.82rem;line-height:1.25}
+.rr-info strong,.rr-count b{font:400 1.2rem/1 var(--font-title);letter-spacing:.04em;color:var(--ink)}
+.rr-name{font:800 1rem var(--font-bold);color:white;margin:3px 0}
+.rr-people,.rr-people span,.rr-count,.rr-actions{display:flex;align-items:center;gap:6px}
+.rr-people{flex-wrap:wrap;margin-top:8px;gap:5px 10px;font-size:.75rem;color:white;overflow-wrap:anywhere}
+.rr-people span{max-width:100%;min-width:0}
+.rr-people img{width:26px;border-radius:50%}
+.rr-count{flex-direction:column;font-size:.74rem;gap:3px;white-space:nowrap}
+.rr-count b{font-size:2rem}
+.rr-track{height:5px;background:#ffffff17;border-radius:10px;margin-top:9px;overflow:hidden}
+.rr-track div{height:100%;background:var(--ink);border-radius:inherit}
+.rr-feature{grid-column:1;flex-direction:column;text-align:center;padding:clamp(14px,2.2vh,24px)}
+.rr-feature .rr-art{width:min(100%,32vh,19rem)}
+.rr-feature .rr-art>img{border-radius:16px}
+.rr-feature .rr-info{width:100%}
+.rr-feature .rr-name{font-size:clamp(1.1rem,2vw,1.6rem)}
+.rr-feature .rr-info strong{font-size:1.55rem}
+.rr-feature .rr-people,.rr-actions{justify-content:center}
+.rr-feature .rr-count{flex-direction:row;gap:6px}
+.rr-feature .rr-track{display:none}
+.rr-actions{gap:clamp(12px,2vw,26px);flex-wrap:wrap}
+.rr-actions .btn{width:auto;min-height:46px;padding:12px 20px;border-radius:16px;font-size:clamp(.78rem,1.1vw,.97rem);gap:10px}
+.rr-actions .btn--primary{box-shadow:0 0 24px #ff41cf19;min-width:min(100%,16rem)}
+.rr-actions .rr-end{background:#ffffff08;color:#e3dbe7;border:1px solid #ffffff30;font-size:.78rem}
+@media(hover:hover){.rr-actions .rr-end:hover{background:#ffffff15;border-color:#ffffff65}}
+@media(orientation:portrait),(max-width:660px){
+.round-report{max-width:31rem;gap:14px}
+.rr-board,.rr-board[data-tie=true]{display:flex;flex-direction:column;gap:9px}
+.rr-card{width:100%;padding:10px;gap:10px}
+.rr-feature{width:min(100%,22rem);gap:6px;padding:12px}
+.rr-feature .rr-art{width:min(44vw,20vh)}
+.rr-people{font-size:.69rem;gap:4px 7px;margin-top:5px}
+.rr-people img{width:22px}
+.rr-info strong{font-size:1rem}
+.rr-name{font-size:.9rem}
+.rr-count{font-size:.67rem}
+.rr-track{margin-top:6px}
+.rr-actions{flex-direction:column;gap:6px}
+.rr-actions .btn--primary{width:min(100%,20rem)}
+.rr-actions .rr-end{background:none;border-color:transparent;color:#ccc1d0;min-height:44px;padding:8px 14px}
+}
+@media(orientation:landscape) and (max-height:560px){
+.round-report{gap:10px}.rr-feature .rr-art{width:24vh}.rr-card{padding:8px;gap:6px}.rr-people img{width:20px}.rr-feature .rr-info strong{font-size:1.05rem}.rr-count b{font-size:1.45rem}.rr-people{margin-top:4px}.rr-actions .btn{padding:8px 14px;min-height:44px}
+}

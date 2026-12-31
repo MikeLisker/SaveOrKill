@@ -24,23 +24,25 @@ test('identidades y referencias de los 44 géneros',()=>{
       const key=clean(name).replace(/^the /,'').replace(/\b(y|and)\b/g,'').replace(/ +/g,' ').trim();
       names.add(aliases.find(group=>group.includes(key))?.[0]??key);
     }
-    assert.equal(identities.size,60,genre);
-    assert.equal(names.size,60,genre);
+    assert.equal(identities.size,artists.length,genre);
+    assert.equal(names.size,artists.length,genre);
   }
 });
 test('separación de géneros en los duelos',()=>{
   assert.ok(GENRE_ARTISTS.rock.includes('Alanis Morissette'));
   assert.ok(!GENRE_ARTISTS.pop.includes('Alanis Morissette'));
-  for(const [left,right] of [['rock','pop'],['rock','rock en espanol'],['pop','pop latino'],['reggaeton','vallenato']]){
+  for(const genre of ['rock','alternative','pop']) assert.ok(GENRE_ARTISTS[genre].includes('Avril Lavigne'));
+  for(const genre of ['rock','metal']) assert.ok(GENRE_ARTISTS[genre].includes('Metallica'));
+  for(const [left,right] of [['rock','rock en espanol'],['pop','pop latino'],['reggaeton','vallenato']]){
     const ids=new Set(catalog[left].artists.map(a=>a.id));
     assert.deepEqual(catalog[right].artists.filter(a=>ids.has(a.id)),[]);
   }
 });
 
-test('60 artistas diferentes por cada género',()=>{
+test('Al menos 90 artistas diferentes por cada género',()=>{
   for(const [g,names] of Object.entries(GENRE_ARTISTS)){
-    assert.equal(names.length,60,g);
-    assert.equal(new Set(names.map(clean)).size,60,g);
+    assert.ok(names.length>=90,g);
+    assert.equal(new Set(names.map(clean)).size,names.length,g);
   }
 });
 
@@ -85,4 +87,27 @@ test('si el top 25 no pasa la validación, se comprueba el puesto 26',async()=>{
     assert.equal(pages,2);
     assert.deepEqual(round.songs.map(s=>s.genrePosition),[26,26]);
   }finally{axios.get=get}
+});
+
+test('La ventana de cuatro partidas no bloquea al artista en la quinta y conserva su top en caché',async t=>{
+  const original=GENRE_ARTISTS.rock;
+  const room=createRoom('QA','local',1);
+  t.after(()=>{GENRE_ARTISTS.rock=original;resetGame(room.id)});
+  GENRE_ARTISTS.rock=original.slice(0,2);
+  const songs=new Set(),tops=new Set();
+  let topCalls=0;
+  const get=axios.get;
+  t.mock.method(axios,'get',async(url,opts)=>{
+    if(url.endsWith('/top')){tops.add(url);topCalls++}
+    return get(url,opts);
+  });
+  for(let i=0;i<5;i++){
+    assert.ok(await startGame(room.id,{mode:'save',selectionType:'genre',genre:'rock',songsPerRound:2,totalRounds:1}));
+    const {songs:round}=await generateRound(room.id);
+    assert.deepEqual(new Set(round.map(s=>s.artist)),new Set(GENRE_ARTISTS.rock));
+    round.forEach(s=>songs.add(s.id));
+    resetGame(room.id);
+  }
+  assert.equal(songs.size,10);
+  assert.equal(topCalls,tops.size);
 });

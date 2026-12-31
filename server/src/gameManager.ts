@@ -1,5 +1,5 @@
 import { versusOrder } from './highlight.js';
-import {planGame,nextSongs,clearPlan} from './musicEngine.js';
+import {planGame,nextSongs,clearPlan,pendingRound,waitForRound} from './musicEngine.js';
 import type { Room, Player, GameConfig, Round, Song } from './types.js';
 
 
@@ -197,13 +197,13 @@ export function findAndMarkPlayerDisconnected(playerId: string): { roomId: strin
 
 // ============================================================
 // Mantener la apertura y el avance independientes del modo musical.
-export async function startGame(roomId:string,config:GameConfig,progress?:(done:number,total:number)=>void):Promise<boolean>{
+export async function startGame(roomId:string,config:GameConfig,progress?:(done:number,total:number)=>void,onShortfall?:()=>void):Promise<boolean>{
   const room=rooms.get(roomId);
   if(!room || !room.players.length || room.isGameStarted)return false;
   room.gameConfig=config;
   room.isGameStarted=true;
   try{
-    if(await planGame(room,config,progress))return true;
+    if(await planGame(room,config,progress,onShortfall))return true;
   }catch(error){console.warn('[Catálogo]',(error as Error).message)}
   if(room.gameConfig===config)resetGame(roomId);
   return false;
@@ -216,6 +216,9 @@ export async function generateRound(roomId:string):Promise<Round|null>{
   const roundNumber=(room.currentRound?.roundNumber??0)+1;
   if(roundNumber>room.totalRounds)return null;
   try{
+    if(pendingRound(room,roundNumber))await waitForRound(room,roundNumber);
+    if(rooms.get(roomId)!==room||room.gameConfig!==config||roundNumber>room.totalRounds||
+       (room.currentRound?.roundNumber??0)+1!==roundNumber)return null;
     const selection=nextSongs(room,roundNumber);
     if(!selection||rooms.get(roomId)!==room||room.gameConfig!==config)return null;
     const round:Round={roundNumber,songs:selection.songs,votes:[],isPaused:false,timerStarted:false,

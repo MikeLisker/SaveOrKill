@@ -19,14 +19,23 @@ type Plan={
   invalid:Set<string>;
   period?:number;
   timer?:NodeJS.Timeout;
+  pending:Promise<void>[];
+  cancel:AbortController;
+  history:Map<string,Set<string>[]>;
+  onShortfall?:()=>void;
 };
 const plans=new WeakMap<Room,Plan>();
-export function clearPlan(room:Room){clearTimeout(plans.get(room)?.timer);plans.delete(room)}
+export function clearPlan(room:Room){
+  const plan=plans.get(room);
+  plans.delete(room);
+  clearTimeout(plan?.timer);
+  plan?.cancel.abort();
+}
 
 // Las listas solo aportan evidencia sobre el género de una grabación.
 export async function genreDraw(room:Room,value:string){
   const g=clean(value),names=genreNames(g);
-  const history=selectionHistory(room,'genre:'+g);
+  const history=selectionHistory(room,'genre:'+g).slice();
   // Rock y Pop usan la coincidencia de pop rock, no necesitan las demás listas.
   const checkCrossover=g==='pop'||g==='rock';
   const evidence=new Map((checkCrossover?[]:await genreSongs(value)).map(s=>[songKey(s),s]));
@@ -34,11 +43,12 @@ export async function genreDraw(room:Room,value:string){
   const pool:Song[]=[];
   const deferred:Song[]=[];
   // Un artista con muchas ediciones incompatibles no bloquea a los demás.
-  async function* candidates(name:string){
+  async function* candidates(name:string,active:()=>boolean){
     const artist=await genreArtist(name);
-    if(!artist)return;
+    if(!artist||!active())return;
     const seen=new Set<string>();
     for(const offset of [0,25]){
+      if(!active())return;
       const page=unique(await genreTop(artist.id,artist.name,offset));
       for(const song of offset?page:fisherYatesShuffle(page)){
         const id=songKey(song);
@@ -50,22 +60,27 @@ export async function genreDraw(room:Room,value:string){
       }
     }
   }
-  const queue=names.map(candidates);
+  const queue=names.map(name=>({name,iterator:undefined as ReturnType<typeof candidates>|undefined}));
   const postponed:Song[]=[];
-  async function take(allowed:(s:Song)=>boolean):Promise<Song|undefined>{
+  async function take(allowed:(s:Song)=>boolean,active:()=>boolean):Promise<Song|undefined>{
     const ready=postponed.findIndex(allowed);
     if(ready>=0)return postponed.splice(ready,1)[0];
-    while(queue.length){
+    while(queue.length && active()){
       const artist=queue.shift()!;
       try{
         for(let turn=1;turn<=3;turn++){
-          const item=await artist.next();
+          if(!active())return;
+          artist.iterator??=candidates(artist.name,active);
+          const item=await artist.iterator.next();
+          if(!active())return;
           if(item.done)break;
           const s=item.value;
           pool.push(s);
           if(allowed(s)){
             // Descartar discos incompatibles antes de pedir la ficha de cada pista.
-            const track=s.albumId && !await genreMatch(s,s,s.albumId)?undefined:await resolveTrack(s);
+            const eligible=!s.albumId || await genreMatch(s,s,s.albumId);
+            if(!active())return;
+            const track=eligible?await resolveTrack(s):undefined;
             if(track && allowed(track)){
               if(recency(track,history)===1)return track;
               deferred.push(track);
@@ -77,7 +92,7 @@ export async function genreDraw(room:Room,value:string){
     }
     // Una canción anterior solo vuelve si ya no queda una alternativa nueva.
     deferred.sort((a,b)=>recency(b,history)-recency(a,history));
-    while(deferred.length){
+    while(deferred.length && active()){
       const s=deferred.shift()!;
       if(!allowed(s))continue;
       const track=await resolveTrack(s);
@@ -93,7 +108,7 @@ async function source(room:Room,type:Mode,value:string,n:number,rounds:number){
   return periodSongs(parseInt(value,10),type==='decade');
 }
 
-export async function planGame(room:Room,config:GameConfig,progress?:(done:number,total:number)=>void){
+export async function planGame(room:Room,config:GameConfig,progress?:(done:number,total:number)=>void,onShortfall?:()=>void){
   const {selectionType:mode,songsPerRound:n,versusConfig:duel}=config;
   const vs=mode==='versus';
   const type=vs?duel?.type:mode;
@@ -112,7 +127,9 @@ export async function planGame(room:Room,config:GameConfig,progress?:(done:numbe
   const draws=type==="genre"?await Promise.all(values.map(v=>genreDraw(room,v))):undefined;
   const pools=draws?.map(d=>d.pool)??await Promise.all(values.map(v=>source(room,type,v,vs?1:n,range?1:wanted)));
   if(room.gameConfig!==config)return false;
-  const plan:Plan={type,draws,pools,invalid:new Set(),scopes:values.map(v=>type+':'+(type==='year'||type==='decade'?parseInt(v):clean(v))),last:new Map(),rounds:[],seen:new Set(),period:range?range.start:undefined};
+  const plan:Plan={type,draws,pools,cancel:new AbortController(),pending:[],history:new Map(),onShortfall,invalid:new Set(),scopes:values.map(v=>type+':'+(type==='year'||type==='decade'?parseInt(v):clean(v))),last:new Map(),rounds:[],seen:new Set(),period:range?range.start:undefined};
+  // Las rondas que ya se hayan mostrado no deben cambiar el sorteo en curso.
+  for(const key of plan.scopes)plan.history.set(key,selectionHistory(room,key).slice());
   plans.set(room,plan);
   const capacity=draws?wanted:vs?Math.min(pools[0].length,pools[1].length,Math.floor(unique(pools.flat()).length/2)):
     Math.floor(pools[0].length/n);
@@ -120,19 +137,62 @@ export async function planGame(room:Room,config:GameConfig,progress?:(done:numbe
   room.totalRounds=range?wanted:Math.min(wanted,capacity);
 
   if(!room.totalRounds)return false;
-  for(let i=1;i<=room.totalRounds;i++){
+  const initial=Math.min(2,room.totalRounds);
+  for(let i=1;i<=initial;i++){
     const ready=await prepareRound(room,plan,i);
     if(plans.get(room)!==plan)return false;
-    if(!ready)break;
+    if(!ready){room.totalRounds=plan.rounds.length;break}
     plan.rounds.push(ready);
-    progress?.(i,room.totalRounds);
+    progress?.(i,initial);
   }
-  room.totalRounds=plan.rounds.length;
-  if(!room.totalRounds)return false;
+  if(!plan.rounds.length)return false;
   scheduleRenewal(room,plan);
-  room.catalogNotice=room.totalRounds<wanted?
-    'Hay música para '+room.totalRounds+(room.totalRounds===1?' ronda completa':' rondas completas')+' de las '+wanted+' que elegiste.':undefined;
+  room.catalogNotice=room.totalRounds<wanted?shortfall(room.totalRounds,wanted):undefined;
   return true;
+}
+
+function shortfall(count:number,wanted:number){
+  return 'Hay música para '+count+(count===1?' ronda completa':' rondas completas')+' de las '+wanted+' que elegiste.';
+}
+
+// Una única cola por sala mantiene el orden y las exclusiones entre rondas.
+// El host solo espera a la ronda solicitada, nunca a las posteriores.
+function fillAhead(room:Room,plan:Plan){
+  if(plan.pending.length || plan.rounds.length>=room.totalRounds)return;
+  let tail=new Promise<void>(resolve=>setImmediate(resolve));
+  for(let i=plan.rounds.length+1;i<=room.totalRounds;i++){
+    tail=tail.then(async()=>{
+      if(plans.get(room)!==plan || i>room.totalRounds)return;
+      let ready:PreparedRound|undefined;
+      try{ready=await prepareRound(room,plan,i)}
+      catch(error){console.warn('[Catálogo] Ronda',i,(error as Error).message)}
+      if(plans.get(room)!==plan)return;
+      if(ready){plan.rounds.push(ready);return}
+      const wanted=room.totalRounds;
+      room.totalRounds=plan.rounds.length;
+      room.catalogNotice=shortfall(room.totalRounds,wanted);
+      plan.onShortfall?.();
+    });
+    plan.pending[i]=tail;
+  }
+}
+
+export function pendingRound(room:Room,round:number){
+  const plan=plans.get(room);
+  if(!plan || round<=plan.rounds.length)return;
+  return plan.pending[round];
+}
+
+export async function waitForRound(room:Room,round:number){
+  const plan=plans.get(room);
+  const pending=pendingRound(room,round);
+  if(!plan || !pending)return;
+  const {signal}=plan.cancel;
+  let wake!:()=>void;
+  const cancelled=new Promise<void>(resolve=>{wake=resolve});
+  signal.addEventListener('abort',wake,{once:true});
+  try{await Promise.race([pending,cancelled])}
+  finally{signal.removeEventListener('abort',wake)}
 }
 
 const artistCache=new WeakMap<Song,string[]>();
@@ -208,8 +268,9 @@ async function prepareRound(room:Room,plan:Plan,round:number){
   const compatible=(s:Song,selected:Song[])=>plan.type==='artist'||!selected.some(p=>p&&artists(p).some(a=>artists(s).includes(a)));
   if(plan.draws){
     const used=(s:Song)=>known(plan.seen,s)||plan.seen.has('lead:'+clean(s.artist));
-    const draw=(side:number)=>plan.draws![side].take(s=>!used(s)&&compatible(s,picked));
+    const draw=(side:number)=>plan.draws![side].take(s=>!used(s)&&compatible(s,picked),()=>plans.get(room)===plan);
     const batch=await Promise.all(sides.map(draw));
+    if(plans.get(room)!==plan)return;
     for(const [i,side] of sides.entries()){
       let song=batch[i];
       if(song&&!used(song)&&!compatible(song,picked)){
@@ -231,7 +292,7 @@ async function prepareRound(room:Room,plan:Plan,round:number){
     for(const [index,side] of sides.entries()){
       if(picked[index])continue;
       const pool=pools[side].filter(s=>!known(locked,s)&&!plan.invalid.has(scopes[side]+'/'+s.id)&&!rejected.has(s.id)&&compatible(s,selected));
-      const song=choose(plan,pool,round,selected,selectionHistory(room,scopes[side]));
+      const song=choose(plan,pool,round,selected,plan.history.get(scopes[side])??selectionHistory(room,scopes[side]));
       if(!song)continue;
       selected.push(song);
       add(locked,song);
@@ -278,6 +339,7 @@ export function nextSongs(room:Room,round:number){
     room.usedSongIds.add(s.id);
     for(const a of artists(s))room.artistRoundHistory?.set(a,round);
   }
+  if(round===1)fillAhead(room,plan);
   rememberRound(room,ready.songs,round===1,ready.groups);
   return {songs:ready.songs,order:ready.order};
 }

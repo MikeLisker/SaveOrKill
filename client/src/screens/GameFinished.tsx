@@ -103,11 +103,21 @@ export default function GameFinished({ stats, highlight, isHost, round, mode, pl
           {duel ? (
             <div className="winner-panel">
               <h2 className="winner-name">{winner ?? duel.options.join(' · ')}</h2>
+              {!winner ? (
+                <div className="winner-art tie-art">
+                  {duel.options.map((option,i)=>
+                    <div key={i}>
+                      {images[i] && <img src={images[i]} alt={option} onError={e=>{e.currentTarget.hidden=true;}} />}
+                      <span>{option}</span>
+                    </div>)}
+                </div>
+              ) : (
               <div className="winner-art" data-many={images.length >= 4}>
                 {images.slice(0,images.length >= 4 ? 4 : 1).map((src,i)=>
                   <img key={i} src={src} alt="" onError={e=>{e.currentTarget.hidden=true;}} />)}
-                <span>{winner ?? 'VS'}</span>
+                <span>{winner}</span>
               </div>
+              )}
               <div className="duel-details">
                 <div className="duel-summary">
                   <h2 className="duel-heading">Resultado del duelo</h2>

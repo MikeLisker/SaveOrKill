@@ -1,6 +1,7 @@
 import {TrackGrid,TrackText} from '../components/TrackGrid';
 import HostWait from '../components/HostWait';
-import {Check,X} from 'lucide-react';
+import './VoteResults.css';
+import {ArrowRight,Check,X} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import SpotifyButton from '../components/SpotifyButton';
@@ -74,12 +75,6 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
     })
   })).filter(item => item.voters.length).sort((a,b) => b.voters.length - a.voters.length);
 
-  const getSongColor = (count: number) =>
-    saved(count) ? 'var(--color-save)' : 'var(--color-eliminate)';
-
-  // Barras de voto: arrancan en 0 y se llenan hasta su % real al revelar los
-  // resultados, en cascada de la más votada a la menos (más claro que un
-  // simple `transition: width` porque marca "esto es lo que acaba de pasar").
   const barRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   useEffect(() => {
@@ -118,105 +113,54 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
   }
 
 
+  const tied = songsWithVotes.length > 1 && songsWithVotes[1].voters.length === maxVotes;
+  const hasNext = round.roundNumber < totalRounds;
   return (
-    <>
-      <h1 style={{ fontSize: 'clamp(1.5rem, 5vw, 2.5rem)', marginBottom: 'clamp(0.3rem, 1vw, 0.5rem)' }}>
-        {round.yearLabel ? 'Año ' + round.yearLabel : 'Resultados - Ronda ' + round.roundNumber}
-      </h1>
-
-      <div className="vote-summary">
-        {songsWithVotes.length > 0 ? (
-          <div className={`vote-results-grid vote-results-count-${songsWithVotes.length}`}>
-            {songsWithVotes
-              .map(item => {
-                const count = item.voters.length;
-                const percentage = votes.length > 0 ? (count / votes.length) * 100 : 0;
-                const barColor = getSongColor(count);
-
-                return (
-                  <div key={item.song.id} className="vote-result-card">
-                    <div className="vote-card-top">
-                      <div className="vote-card-image">
-                        <img
-                          src={item.song.albumArt}
-                          alt={item.song.name}
-                        />
-                        {/* Última oportunidad de quedarse la canción: anclado
-                            a la esquina superior izquierda de la portada. */}
-                        <SpotifyButton
-                          name={item.song.name}
-                          artist={item.song.artist}
-                          isrc={item.song.isrc}
-                          variant="icon"
-                          className="song-corner-spotify"
-                        />
-                      </div>
-
-                      <div className="vote-card-song-info">
-                        <div style={{ fontWeight: 700, fontSize: 'clamp(0.75rem, 1.6vw, 0.95rem)', marginBottom: 'clamp(0.05rem, 0.15vw, 0.1rem)', wordBreak: 'break-word', lineHeight: '1.2', color: '#fbf4fe' }}>
-                          <TrackText text={item.song.name}/>
-                        </div>
-                        <div style={{ fontSize: 'clamp(0.65rem, 1.1vw, 0.8rem)', opacity: 0.75, fontWeight: 500 }}>
-                          {item.song.artist}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Barra de progreso, gruesa y a lo ancho de la tarjeta, con el %
-                        y el nº de votos superpuestos (antes era una línea de 3-8px
-                        apretada junto a los avatares, casi invisible). */}
-                    <div className="vote-bar">
-                      <div
-                        ref={(el) => { barRefs.current[item.song.id] = el; }}
-                        className="vote-bar__fill"
-                        style={{
-                          backgroundColor: barColor,
-                          boxShadow: `0 0 14px ${barColor === 'var(--color-save)' ? 'rgba(139, 255, 98, 0.7)' : 'rgba(250, 86, 73, 0.7)'}`
-                        }}
-                      />
-                      <span className="vote-bar__label">
-                        {Math.round(percentage)}% · {count} voto{count === 1 ? '' : 's'}
-                      </span>
-                    </div>
-
-                    {/* Avatares de votantes */}
-                    <div className="vote-card-avatars">
-                      {item.voters.map(voter => (
-                        <div className="round-voter" key={voter.playerId}>
-                          <img src={`/Avatares/${voter.avatar}.png`} alt="" />
-                          <span>{voter.name}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-          </div>
-        ) : (
-          <p style={{ textAlign: 'center', opacity: 0.7, width: '100%', fontSize: 'clamp(0.8rem, 2vw, 1rem)' }}>
-            Nadie votó en esta ronda
-          </p>
-        )}
-      </div>
-
-      {isHost && (
-        <div className="btn-row" style={{ marginTop: 'var(--space-md)', maxWidth: 600, marginInline: 'auto' }}>
-          {round.roundNumber < totalRounds && (
-            <button type="button" className="btn btn--primary" disabled={advancing} onClick={()=>{setAdvancing(true);onNextRound()}}>
-              {advancing?'Entrando…':'Siguiente Ronda'}
-            </button>
-          )}
-          {onEndGame && (
-            <button type="button" className="btn btn--secondary" onClick={onEndGame}>
-              Acabar Partida
-            </button>
-          )}
+    <section className="round-report">
+      <header>
+        <div className="rr-kicker" style={{color: mode === 'save' ? 'var(--color-save)' : 'var(--color-eliminate)'}}>
+          {mode === 'save' ? 'Salvar' : 'Eliminar'} · {round.yearLabel ? 'Año ' + round.yearLabel : 'Ronda ' + round.roundNumber + ' / ' + totalRounds}
         </div>
-      )}
-
-      {!isHost && (
-        <HostWait action="continúe" />
-      )}
-    </>
+        <h1>{tied ? 'Empate' : 'Resultados de la ronda'}</h1>
+      </header>
+      {songsWithVotes.length ? (
+        <div className="rr-board" data-single={songsWithVotes.length === 1} data-tie={tied}>
+          {songsWithVotes.map(({song,voters},index) => {
+            const count = voters.length;
+            return (
+              <article key={song.id} className={'rr-card' + (!index && !tied ? ' rr-feature' : '')}
+                style={!index && !tied ? {gridRow: `1 / span ${Math.max(1,songsWithVotes.length-1)}`} : undefined} data-saved={saved(count)} data-lead={count === maxVotes}>
+                <div className="rr-art">
+                  <img src={song.albumArt} alt="" />
+                  <SpotifyButton name={song.name} artist={song.artist} isrc={song.isrc} variant="icon" className="song-corner-spotify" />
+                </div>
+                <div className="rr-info">
+                  <strong>{saved(count) ? 'Salvada' : 'Eliminada'}</strong>
+                  <div className="rr-name"><TrackText text={song.name}/></div>
+                  <TrackText text={song.artist}/>
+                  <div className="rr-people">
+                    {voters.map(voter => (
+                      <span key={voter.playerId}><img src={`/Avatares/${voter.avatar}.png`} alt="" />{voter.name}</span>
+                    ))}
+                  </div>
+                  <div className="rr-track"><div ref={el=>{barRefs.current[song.id]=el;}} /></div>
+                </div>
+                <div className="rr-count"><b>{count}</b><span>{count===1?'voto':'votos'} · {Math.round(count*100/votes.length)}%</span></div>
+              </article>
+            );
+          })}
+        </div>
+      ) : <p>Nadie votó en esta ronda</p>}
+      {isHost ? (
+        <div className="rr-actions">
+          {hasNext && <button type="button" className="btn btn--primary" disabled={advancing} onClick={()=>{setAdvancing(true);onNextRound()}}>
+            {advancing?'Entrando…':'Siguiente ronda'}<ArrowRight size={19} aria-hidden="true"/>
+          </button>}
+          {onEndGame && <button type="button" className={'btn '+(hasNext?'rr-end':'btn--primary')} disabled={advancing} onClick={onEndGame}>
+            Acabar partida
+          </button>}
+        </div>
+      ) : <HostWait action="continúe" />}
+    </section>
   );
 }

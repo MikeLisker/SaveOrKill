@@ -851,7 +851,7 @@ input[type='range']:active::-webkit-slider-thumb {
 .sound__bar input[type=range] {
   margin: 0;
   padding: 0 12px;
-  background: rgba(39, 33, 43, .94);
+  background: var(--surface-1);
   background-clip: padding-box;
   border: 7px solid transparent;
   border-inline: 0;
@@ -1186,28 +1186,6 @@ input[type='range']:active::-webkit-slider-thumb {
   outline: none;
 }
 
-/* Icono de modo (salvar/eliminar) persistente en la esquina de cada
-   tarjeta durante la votación: refuerza qué hace un toque sin depender
-   solo del texto de cabecera. */
-.song-mode-badge {
-  position: absolute;
-  top: var(--space-2xs);
-  left: var(--space-2xs);
-  width: clamp(26px, 6.5vw, 34px);
-  height: clamp(26px, 6.5vw, 34px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  color: #fff;
-  z-index: var(--z-raised);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
-}
-
-/* Botón de Spotify anclado a la esquina superior izquierda de la portada
-   (antes vivía suelto debajo del nombre de la canción). Mismo sitio que
-   .song-mode-badge, pero nunca coinciden a la vez: uno se ve durante la
-   votación, el otro solo fuera de ella. */
 /* Solo el logo, sin el círculo/borde de botón: se pidió explícitamente
    quitar el "chip" y dejar únicamente el icono. Como ya no hay fondo que
    garantice contraste sobre portadas claras, usamos drop-shadow en vez de
@@ -1229,29 +1207,6 @@ input[type='range']:active::-webkit-slider-thumb {
   -webkit-backdrop-filter: none !important;
   box-shadow: none !important;
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 4px rgba(0, 0, 0, 0.5));
-}
-
-/* Confirmación de voto: cinta al pie de la carátula, más clara que solo un brillo. */
-.song-vote-ribbon {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2xs);
-  padding: var(--space-2xs) var(--space-xs);
-  font-size: clamp(0.7rem, 2vw, 0.85rem);
-  font-weight: 800;
-  color: #fff;
-  border-radius: 0 0 var(--radius-md) var(--radius-md);
-  animation: voteRibbonIn 0.3s var(--ease-spring);
-}
-
-@keyframes voteRibbonIn {
-  from { transform: translateY(100%); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
 }
 
 .voting-hint {

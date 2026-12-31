@@ -41,6 +41,10 @@ export default function Header({ children, onBack, showBackButton = true, showVo
     if (!wrapper || !header) return;
     const neighbor = header.querySelector('.round-heading span') ?? wrapper.previousElementSibling;
     function measure() {
+      if(neighbor instanceof HTMLElement && neighbor.matches('.round-heading span')){
+        const width=neighbor.parentElement!.clientWidth;
+        neighbor.style.setProperty('--fit',String(Math.min(1,width/Math.max(1,neighbor.offsetWidth))));
+      }
       const gap = wrapper!.getBoundingClientRect().left - (neighbor?.getBoundingClientRect().right ?? 0);
       // Reserva 10 px frente al botón y 14 px junto al título.
       wrapper!.dataset.below = String(gap < 136);
@@ -50,6 +54,7 @@ export default function Header({ children, onBack, showBackButton = true, showVo
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     observer?.observe(header);
     if (neighbor) observer?.observe(neighbor);
+    if (neighbor?.matches('.round-heading span')) observer?.observe(neighbor.parentElement!);
     window.addEventListener('resize', measure);
     return () => {
       observer?.disconnect();

@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "catalog:years": "node generate-years.mjs",
+    "simulador": "npm run build && node simulador.mjs",
     "qa:music": "node qa-music.mjs",
     "dev": "tsx watch src/index.ts",
     "build": "tsc",

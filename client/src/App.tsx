@@ -18,6 +18,7 @@ import GamePlay from './screens/GamePlay';
 import { primeAudio } from './previewAudio';
 import VoteResults from './screens/VoteResults';
 import GameFinished, { type Highlight, type GameStats } from './screens/GameFinished';
+import RoomCode from './components/RoomCode';
 import LoadingScreen from './screens/LoadingScreen';
 import WaitingForRound from './screens/WaitingForRound';
 
@@ -66,6 +67,14 @@ function App() {
   const [stats, setStats] = useState<GameStats>();
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const [votes, setVotes] = useState<Vote[]>([]);
+  const [finishingLoad,setFinishingLoad]=useState(false);
+  const finishing=finishingLoad && currentScreen==='gameplay' && clock.preview===null;
+  useEffect(()=>{
+    if(!finishingLoad)return;
+    if(!finishing){setFinishingLoad(false);return}
+    const timeout=setTimeout(()=>setFinishingLoad(false),850);
+    return ()=>clearTimeout(timeout);
+  },[finishingLoad,finishing]);
   const [loadingProgress, setLoadingProgress] = useState<{ loaded: number; total: number } | null>(null);
   const [updateAvailable, setUpdateAvailable] = useState(false);
   useEffect(() => {
@@ -400,6 +409,7 @@ function App() {
     window.addEventListener('focus', sync);
 
     let noticeTimer:number|undefined;
+    socket.on('round-limit',setTotalRounds);
     socket.on('catalog-notice',(message:string)=>{
       window.clearTimeout(noticeTimer);
       setCatalogNotice(message);
@@ -419,6 +429,7 @@ function App() {
       updateClock(clock);
       setCurrentRound(round);
       setTotalRounds(total);
+      setFinishingLoad(round.roundNumber===1 && clock?.previewElapsed==null);
       setLoadingProgress(null);
       setGameConfig(prev => ({ ...prev, currentYear: currentYear ?? undefined,
         currentDecade: currentDecade ?? undefined, selectionType, mode }));
@@ -512,6 +523,7 @@ function App() {
       document.removeEventListener('visibilitychange', sync);
       window.removeEventListener('focus', sync);
       window.removeEventListener('pageshow', sync);
+      socket.off('round-limit',setTotalRounds);
       socket.off('catalog-notice');
       window.clearTimeout(noticeTimer);
       socket.off('game-loading');
@@ -727,16 +739,16 @@ function App() {
       <Suspense fallback={null}><AudioReactiveBackground /></Suspense>
       <audio ref={audioRef} hidden preload="auto" />
       <Header onBack={headerBack} showBackButton={!!headerBack}>
-        {currentScreen === 'gameplay' && currentRound && (
+        {currentScreen === 'gameplay' && !finishing && currentRound && (
           <RoundHeading mode={gameConfig.mode!} />
         )}
       </Header>
       {room && catalogNotice && <div className="catalog-notice" role="status">{catalogNotice}</div>}
-      {room && <div className="room-corner">Sala <strong>{room.id}</strong></div>}
+      {room && <RoomCode key={room.id} code={room.id} mode={gameConfig.mode}/>}
       {room && currentRound && clock.preview!==null &&
         ['gameplay','vote-results','game-finished'].includes(currentScreen) &&
-        <Reactions roomId={room.id} roundNumber={currentRound.roundNumber} screen={currentScreen}/>}
-      <div className="container" data-screen={currentScreen} key={currentScreen}>
+        <Reactions players={room.players} roomId={room.id} roundNumber={currentRound.roundNumber} screen={currentScreen}/>}
+      <div className="container" data-screen={finishing?'loading':currentScreen} data-finishing={finishing} data-intro={!finishing && currentScreen==='gameplay' && clock.preview===null} key={finishing?'loading':currentScreen}>
         {/* Aviso permanente si no hay servidor: antes esto fallaba en silencio */}
         {!isConnected && (
           <div className="connection-banner" role="status">
@@ -753,7 +765,7 @@ function App() {
             location.replace(url.href);
           }}>Nueva versión · Actualizar</button>
         )}
-        {renderScreen()}
+        {finishing?<LoadingScreen progress={{loaded:1,total:1}}/>:renderScreen()}
 
         {showLeaveConfirm && (
           <div className="modal-backdrop" role="presentation" onClick={() => setShowLeaveConfirm(false)}>

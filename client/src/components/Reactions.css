@@ -17,8 +17,19 @@ body:has(.modal-backdrop) .reactions {display:none}
 .room-corner.with-reactions {bottom:var(--reaction-bottom);height:var(--tap);display:flex;align-items:center;gap:.2em}
 .reaction-options {
   display:flex;align-items:center;justify-content:center;
-  background:rgba(35,27,39,.94);border:1px solid #ffffff30;border-radius:999px;
-  box-shadow:0 4px 18px #0004;
+  background:var(--surface-1);border:0;border-radius:999px;
+  opacity:0;transform:translateX(8px) scale(.88);visibility:hidden;pointer-events:none;
+}
+.reaction-options[data-open=true] {
+  opacity:1;visibility:visible;pointer-events:auto;transform:none;transition-delay:0s;
+}
+@media(prefers-reduced-motion:no-preference){
+  .reaction-options {transition:opacity .18s ease-in-out,transform .18s ease-in-out,visibility 0s .18s}
+}
+.reaction-bar[data-open=false] {pointer-events:none}
+.reaction-toggle {pointer-events:auto}
+@media(max-width:460px){
+  .reaction-options {position:absolute;right:0;bottom:calc(100% + 6px);transform:translateY(6px) scale(.88);transform-origin:bottom right}
 }
 .reaction-options button {
   cursor:pointer;touch-action:manipulation;color:white;display:grid;place-items:center;
@@ -36,7 +47,6 @@ body:has(.modal-backdrop) .reactions {display:none}
   font:normal calc(var(--reaction-size) * .8)/1 "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;
   text-shadow:0 2px 5px #0006;animation:reaction-rise 2.5s linear forwards;
 }
-.reaction-bubble[data-right=true] {left:auto;right:var(--reaction-edge)}
 .reaction-bubble img {position:absolute;right:0;bottom:-6%;width:49%;aspect-ratio:1;border:1.5px solid white;border-radius:50%;background:#24182c;box-shadow:0 2px 6px #0007}
 @keyframes reaction-rise {
   0% {opacity:0;transform:translateY(0) scale(.65)}
@@ -45,17 +55,24 @@ body:has(.modal-backdrop) .reactions {display:none}
   75% {opacity:1}
   100% {opacity:0;transform:translate(3px,-55vh) scale(.9)}
 }
-@media(prefers-reduced-motion:no-preference){
-  .reaction-options {animation:show-reactions .14s ease-out}
-  @keyframes show-reactions {from{opacity:0;transform:scale(.92)}}
+/* En móviles, evitar recalcular el desenfoque sobre el lienzo animado. */
+@media (pointer:coarse), (max-width:760px) {
+  .reactions .reaction-bar .reaction-options, .reactions .reaction-toggle {
+    -webkit-backdrop-filter:none;
+    backdrop-filter:none;
+    background:linear-gradient(120deg,#ffffff14,#ffffff08),rgba(30,23,35,.82);
+    box-shadow:inset 0 0 0 1px #ffffff14;
+  }
+  .reaction-toggle {touch-action:manipulation;transition:transform .15s ease}
+  .reaction-options {transform-origin:bottom right}
+  .reaction-bubble {text-shadow:none;will-change:transform,opacity}
 }
 @media(prefers-reduced-motion:reduce){
   .reaction-bubble {animation:reaction-fade .75s ease-out forwards}
-  @keyframes reaction-fade {70%{opacity:1}100%{opacity:0}}
+  @keyframes reaction-fade {0%{opacity:0}10%,70%{opacity:1}100%{opacity:0}}
 }
 @media(max-width:440px){
   .reaction-bar {gap:4px}
-  .reaction-options {position:absolute;right:0;bottom:calc(100% + 5px)}
   .reaction-options button {width:min(44px,calc((100vw - 76px) / 5))}
 }
 

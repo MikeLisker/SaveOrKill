@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Simulador · Save or Kill</title>
+<style>
+*{box-sizing:border-box}body{color:#faf4ff;background:radial-gradient(ellipse at top,#351638,transparent 550px),#110e14;margin:0;font:16px system-ui;color-scheme:dark}main{width:min(800px,92%);margin:6vh auto}small{color:#ff53c5;font-weight:800;letter-spacing:2px}h1{margin:6px 0 22px;letter-spacing:-1px}form,section{display:grid;grid-template-columns:1fr 1fr;gap:16px}form{padding:20px;border-radius:18px;background:#241c29;border:1px solid #ffffff18}label{font-size:14px;color:#dacddd;min-width:0}input,select,button{font:inherit;font-size:16px;display:block;width:100%;margin-top:6px;background:#160f1a;border:1px solid #ffffff26;padding:11px;color:white;border-radius:10px}button{background:#ff52c7;color:#210d1d;font-weight:800;cursor:pointer}button:disabled{opacity:.65;cursor:wait}button,#left:only-child,.wide{grid-column:1/-1}section{margin:24px 0;text-align:center;color:#cfc2d4}strong{display:block;font-size:34px;color:white}#actual{color:#96ff69}h2{font-size:15px;color:#ff6fcf;margin:24px 0 6px}li{padding:10px 0;border-bottom:1px solid #ffffff15;overflow-wrap:anywhere}span{color:#c7bace}ol{margin:0;padding-left:2em}li::marker{color:#a696aa}[hidden]{display:none}@media(max-width:510px){form{padding:14px;gap:12px}label:not(.num){grid-column:1/-1}section{font-size:14px}}
+#reset{background:none;color:#e4cede;border:1px solid #ffffff30;font-size:14px;margin:0;width:auto;padding:8px 12px}header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:16px 0;color:#cbbbcf;font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:center;padding:10px 4px;border-bottom:1px solid #ffffff19}th{color:#d5bddb;font-weight:500}th:first-child,td:first-child{text-align:left}td{font-weight:700}td:first-child{font-weight:400}#scope{font-size:13px;color:#cebed4;line-height:1.5}em{display:inline-block;background:#503046;color:#ffc4e5;padding:3px 7px;margin:3px 0 0 6px;border-radius:6px;font:600 12px system-ui}em.track{background:#4c3418;color:#ffcf85}
+</style>
+<main><small>SAVE OR KILL</small><h1>Simulador de partidas</h1>
+<form>
+<label>Modo<select id="kind"><option value="genre">Género</option><option value="artist">Artista</option><option value="year">Año</option><option value="decade">Década</option><option value="vs-genre">Versus · Géneros</option><option value="vs-artist">Versus · Artistas</option><option value="vs-year">Versus · Años</option><option value="vs-decade">Versus · Décadas</option></select></label>
+<label>Acción<select id="mode"><option value="save">Salvar</option><option value="eliminate">Eliminar</option></select></label>
+<label id="left"></label><label id="right"></label>
+<label class="num">Por ronda<select id="size"></select></label>
+<label class="num">Rondas<select id="rounds"></select></label>
+<button disabled>Simular</button></form>
+<header>Historial de esta pestaña<button id="reset" type="button">Reiniciar historial</button></header>
+<section hidden><div>Canciones esperadas<strong id="expected"></strong></div><div>Canciones mostradas<strong id="actual"></strong></div></section>
+<div id="report" hidden>
+<table><thead><tr><th>Repeticiones</th><th>Canciones</th><th>Artistas</th></tr></thead>
+<tbody id="totals"></tbody></table><p id="scope"></p></div>
+<div id="list" aria-live="polite"></div></main>
+<script type="module">
+const $=id=>document.getElementById(id),form=document.querySelector('form'),button=form.querySelector('button'),stats=document.querySelector('section');
+const kind=$('kind'),size=$('size'),rounds=$('rounds'),list=$('list');
+const label=v=>v==='rock en espanol'?'Rock en español':v==='colombiano'?'Colombiano':v.charAt(0).toUpperCase()+v.slice(1);
+const seq=(count,start=1,step=1)=>Array.from({length:count},(_,i)=>String(start+i*step));
+function options(el,items,value){
+  el.replaceChildren(...items.map(v=>new Option(label(v),v)));
+  if(items.includes(String(value)))el.value=value;
+}
+let genres,type,vs,step;
+function limits(){
+  const n=+size.value,limit=n>=5?10:n>=3?15:20;
+  const max=step&&!vs?Math.min(limit,1+Math.floor((2025-Number($('a').value))/step)):limit;
+  options(rounds,seq(max),Math.min(max,+rounds.value||5));
+}
+function configure(){
+  vs=kind.value.startsWith('vs-');type=kind.value.split('-').pop();
+  step=type==='year'?1:type==='decade'?10:0;
+  $('left').className=vs?'':'wide';$('right').hidden=!vs;$('right').replaceChildren();
+  for(const i of vs?[0,1]:[0]){
+    const box=$(i?'right':'left'),field=document.createElement(type==='artist'?'input':'select');
+    field.id=i?'b':'a';field.required=true;
+    box.replaceChildren(({artist:'Artista',genre:'Género',year:'Año',decade:'Década'})[type]+(vs?' '+(i+1):step?' inicial':''),field);
+    if(type==='artist'){field.placeholder=i?'Metallica':'Avril Lavigne';field.maxLength=100}
+    else if(step)options(field,seq(step===1?66:7,1960,step).reverse(),i?2000:2010);
+    else options(field,genres,i?'pop':'rock');
+    field.onchange=limits;
+  }
+  size.disabled=vs;size.value=vs?'2':'6';rounds.value='5';limits();
+}
+options(size,seq(5,2));size.onchange=limits;kind.onchange=configure;
+try{genres=(await (await fetch('/genres')).json()).sort();configure();button.disabled=false}
+catch{list.textContent='No se pudo cargar el catálogo.'}
+let token=sessionStorage.getItem('simToken');
+const reset=$('reset'),report=$('report');
+reset.onclick=async()=>{
+  const old=token;token=null;sessionStorage.removeItem('simToken');
+  stats.hidden=report.hidden=true;list.textContent='Historial reiniciado.';
+  if(old)await fetch('/reset',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:old})}).catch(()=>{});
+};
+function reportRepeats(rows,compared){
+  const songs=rows.flat(),body=$('totals');
+  body.replaceChildren();
+  function line(title,track,artist){
+    const tr=body.insertRow();
+    tr.insertCell().textContent=title;
+    tr.insertCell().textContent=songs.filter(track).length;
+    tr.insertCell().textContent=new Set(songs.filter(artist).map(s=>s.lead)).size;
+  }
+  const depth=Math.max(...compared.map(x=>x[1]));
+  if(depth)line('Última partida',s=>s.trackAge===1,s=>s.artistAge===1);
+  if(depth>1)line('Historial completo',s=>s.trackAge>0,s=>s.artistAge>0);
+  line('Dentro de esta partida',s=>s.sameSong,s=>s.sameArtist);
+  const range=compared.map(([v,count])=>label(v)+' ('+count+')').join(' · ');
+  $('scope').textContent=(depth?'Partidas anteriores por selección: '+range+'. ':'Sin partidas anteriores para esta selección. ')+
+    'Hasta 4 por selección. Se cuentan artistas principales distintos. El historial se borra tras 1 h de inactividad.';
+  report.hidden=false;
+}
+form.onsubmit=async e=>{
+  e.preventDefault();
+  const a=$('a').value.trim(),b=$('b')?.value.trim(),n=+size.value,r=+rounds.value;
+  list.replaceChildren();stats.hidden=report.hidden=true;
+  if(!a||vs&&(!b||a.toLowerCase()===b.toLowerCase())){list.textContent='Revisa las opciones. En Versus deben ser distintas.';return}
+  $('expected').textContent=n*r;$('actual').textContent='…';stats.hidden=false;
+  for(const el of form.elements)el.disabled=true;
+  reset.disabled=true;button.textContent='Preparando canciones…';
+  try{
+    const res=await fetch('/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,type,vs,a,b,n,r,mode:$('mode').value})});
+    if(!res.ok)throw Error();
+    const result=await res.json(),rows=result.list;
+    token=result.token;sessionStorage.setItem('simToken',token);
+    if(rows.length)reportRepeats(rows,result.compared);
+    $('actual').textContent=rows.flat().length;
+    if(!rows.length)list.textContent='No se pudo preparar una ronda completa.';
+    rows.forEach((songs,i)=>{
+      const h=document.createElement('h2'),ol=document.createElement('ol');
+      h.textContent='Ronda '+(i+1)+(step&&!vs?' · '+(+a+i*step)+(step===10?'s':''):'');
+      ol.start=i*n+1;
+      for(const song of songs){
+        const li=document.createElement('li'),info=document.createElement('span');
+        info.textContent=' — '+song.artist+(song.side?' · '+label(song.side):'');
+        li.append(song.name,info);
+        for(const [what,age,same] of [['Canción',song.trackAge,song.sameSong],['Artista',song.artistAge,song.sameArtist]]){
+          if(!age&&!same)continue;
+          const tag=document.createElement('em');
+          if(what==='Canción')tag.className='track';
+          const when=age===1?'última partida':age?'hace '+age+' partidas':'';
+          tag.textContent=what+' · '+[when,same?'esta partida':''].filter(Boolean).join(' y ');
+          li.append(tag);
+        }
+        ol.append(li);
+      }
+      list.append(h,ol);
+    });
+  }catch{list.textContent='Falló la simulación. Inténtalo de nuevo.';$('actual').textContent='—'}
+  finally{reset.disabled=false;for(const el of form.elements)el.disabled=false;size.disabled=vs;button.textContent='Simular'}
+};
+</script></html>

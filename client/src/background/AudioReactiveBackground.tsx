@@ -131,7 +131,7 @@ export default function AudioReactiveBackground() {
     } catch {
       return; // Sin WebGL: dejamos el degradado CSS de respaldo visible.
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, reducedMotion ? 1 : 1.75));
+
 
     const scene = new THREE.Scene();
     const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -159,13 +159,38 @@ export default function AudioReactiveBackground() {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
     scene.add(mesh);
 
-    const resize = () => {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      renderer.setSize(w, h, false);
+    // El tamaño CSS y la interfaz se mantienen a resolución nativa.
+    const frameMs = 1000 / 30;
+    let nextFrame = 0;
+    let quality = 1;
+    let sampleStart = 0;
+    let frames = 0;
+    let stableWindows = 0;
+    function resetSample() {
+      frames = 0;
+      sampleStart = 0;
+      stableWindows = 0;
+    }
+    function sizeBuffer() {
+      const w = Math.max(1, window.innerWidth);
+      const h = Math.max(1, window.innerHeight);
+      const mobile = window.matchMedia('(pointer: coarse)').matches || Math.min(w, h) < 600;
+      const budget = mobile ? 640_000 : 2_073_600;
+      const scale = quality * Math.min(window.devicePixelRatio || 1,
+        mobile || reducedMotion ? 1 : 1.75, Math.sqrt(budget / (w * h)));
+      const width = Math.max(1, Math.round(w * scale));
+      const height = Math.max(1, Math.round(h * scale));
+      if (canvas!.width !== width || canvas!.height !== height) {
+        renderer.setSize(width, height, false);
+      }
       uniforms.uResolution.value.set(w, h);
+    }
+    const resize = () => {
+      resetSample();
+      sizeBuffer();
+      if (reducedMotion) renderer.render(scene, camera);
     };
-    resize();
+    sizeBuffer();
     window.addEventListener('resize', resize);
 
     const reactiveState = { value: 0 };
@@ -182,7 +207,9 @@ export default function AudioReactiveBackground() {
     const variationState = { speed: 1, seed: 0 };
 
     const start = () => {
-      if (rafId) return;
+      if (rafId || document.hidden) return;
+      nextFrame = 0;
+      resetSample();
       rafId = requestAnimationFrame(tick);
     };
 
@@ -198,15 +225,33 @@ export default function AudioReactiveBackground() {
     };
     document.addEventListener('visibilitychange', onVisibility);
 
-    let lastFrame = -Infinity;
     function tick(nowMs: number) {
-      const playing = isAudioPlaying();
-      // En menús basta con 30 fps. Con audio mantenemos hasta 60 fps.
-      if (nowMs - lastFrame < (playing ? 16 : 32)) {
+      // Acumular el intervalo evita redondear a 20 fps en pantallas de 60 Hz.
+      if (nowMs + 0.5 < nextFrame) {
         rafId = requestAnimationFrame(tick);
         return;
       }
-      lastFrame = nowMs;
+      if (!nextFrame || nowMs - nextFrame >= frameMs) nextFrame = nowMs;
+      nextFrame += frameMs;
+
+      // Reducir solo la resolución si se pierden cuadros de forma sostenida.
+      if (!sampleStart) sampleStart = nowMs;
+      else frames++;
+      const elapsed = nowMs - sampleStart;
+      if (elapsed >= 2000) {
+        const fps = frames * 1000 / elapsed;
+        const previous = quality;
+        stableWindows = fps >= 29 ? stableWindows + 1 : 0;
+        if (fps < 27) quality = Math.max(0.55, quality - 0.15);
+        else if (stableWindows >= 5) quality = Math.min(1, quality + 0.15);
+        if (quality !== previous) {
+          sizeBuffer();
+          stableWindows = 0;
+        }
+        sampleStart = nowMs;
+        frames = 0;
+      }
+      const playing = isAudioPlaying();
       if (playing) resumeAudioContext();
 
       const playingNow = playing;
@@ -233,8 +278,9 @@ export default function AudioReactiveBackground() {
       }
 
       const variation = getSongVariation();
-      variationState.speed += (variation.speed - variationState.speed) * 0.01;
-      variationState.seed += (variation.seed - variationState.seed) * 0.01;
+      const easing = playing ? 1 - 0.99 ** 2 : 0.01;
+      variationState.speed += (variation.speed - variationState.speed) * easing;
+      variationState.seed += (variation.seed - variationState.seed) * easing;
 
       const bands = getBands(nowMs);
       uniforms.uTime.value = nowMs / 1000;

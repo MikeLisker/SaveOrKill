@@ -10,20 +10,33 @@ import type { Song } from './types.js';
 // Sólo metadatos. Las muestras aleatorias se vuelven a elegir en cada partida.
 type Metadata = { blocked:boolean; data: { data: any[] } };
 const pending = new Map<string, Promise<Metadata>>();
-const catalog = new Map<string, { expires: number; value: Metadata }>();
+// Separar fichas estables de los listados voluminosos para evitar que se expulsen entre sí.
+type Entries=Map<string,{expires:number;value:Metadata}>;
+const labels:Entries=new Map(), artists:Entries=new Map(), tops:Entries=new Map(), lists:Entries=new Map();
+function cacheFor(url:string):[Entries,number,number]{
+  if(/\/album\/\d+$/.test(url))return [labels,6000,24*3600000];
+  if(url.endsWith('/search/artist'))return [artists,1200,6*3600000];
+  if(url.endsWith('/top'))return [tops,400,30*60000];
+  return [lists,128,300000];
+}
 export async function metadata(url: string, options: {params?: Record<string, unknown>} = {}): Promise<Metadata> {
   const key = url + JSON.stringify(options.params);
+  const [catalog,limit,ttl]=cacheFor(url);
   const hit = catalog.get(key);
-  if (hit && hit.expires > Date.now()) return hit.value;
+  if(hit){
+    catalog.delete(key);
+    if(hit.expires>Date.now()){
+      catalog.set(key,hit);
+      return hit.value;
+    }
+  }
   const running = pending.get(key);
   if (running) return running;
   const request = musicMetadata(url, { ...options, timeout: 6000 }).then(({data}) => {
     if (data?.error) console.warn('[Deezer]', data.error.code, data.error.type);
     const value = { blocked: /\/album\/\d+$/.test(url) && (!data || !!data.error || !data.genres || excludedRecording(data)), data: { data: Array.isArray(data?.data) ? data.data : (data?.genres?.data??[]) } };
-    if (value.data.data.length) {
-      if (catalog.size >= 512) catalog.delete(catalog.keys().next().value!);
-      // Identidad y etiquetas cambian con menos frecuencia que los enlaces de previews.
-      const ttl=url.endsWith('/search/artist')||/\/album\/\d+$/.test(url)?3600000:300000;
+    if (value.data.data.length && !data.error && !value.blocked) {
+      if (catalog.size >= limit) catalog.delete(catalog.keys().next().value!);
       catalog.set(key, {expires: Date.now() + ttl, value});
     }
     return value;

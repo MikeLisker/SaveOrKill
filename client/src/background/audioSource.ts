@@ -25,7 +25,7 @@ export interface Bands {
 }
 
 const FFT_SIZE = 256;
-const SILENCE_FRAMES_THRESHOLD = 30;
+const SILENCE_FRAMES_THRESHOLD = 15;
 
 let audioContext: AudioContext | null = null;
 let analyser: AnalyserNode | null = null;
@@ -202,7 +202,7 @@ function clamp01(value: number): number {
  * nada de FFT avanzado. Sube de golpe cuando hay un pico y decae rápido,
  * así el fondo "marca" los golpes en vez de solo seguir el volumen medio.
  */
-const BASS_HISTORY_SIZE = 30; // ~0.5s a 60fps
+const BASS_HISTORY_SIZE = 15; // ~0.5 s a 30 fps
 let bassHistory: number[] = [];
 let beatEnergy = 0;
 
@@ -217,7 +217,7 @@ function detectBeat(bass: number): number {
   if (bass > threshold && bass > 0.12) {
     beatEnergy = 1;
   } else {
-    beatEnergy *= 0.82;
+    beatEnergy *= 0.82 ** 2; // misma caída por segundo a 30 fps
   }
   return clamp01(beatEnergy);
 }

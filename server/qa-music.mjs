@@ -27,7 +27,7 @@ if(mode==='audit'){
   if(!Number.isInteger(games)||games<1||games>1000)throw Error('Usa 1 a 1000 partidas');
   const room=createRoom('QA','local',1);
   const config={selectionType:'genre',mode:'save',genre:'rock',songsPerRound:3,totalRounds:10};
-  const tracks=Array.from({length:1500},(_,i)=>({id:10000+i,album:{id:999},artist:{name:rock[i%60]},rank:1500-i,
+  const tracks=Array.from({length:rock.length*25},(_,i)=>({id:10000+i,album:{id:999},artist:{name:rock[i%rock.length]},rank:rock.length*25-i,
     title:'Tema '+i,preview:'https://cdnt-preview.dzcdn.net/fake'}));
   axios.head=async()=>({status:200,headers:{}});
   axios.get=async(url,{params}={})=>{

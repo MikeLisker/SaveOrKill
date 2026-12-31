@@ -7,7 +7,7 @@ interface LoadingScreenProps {
 
 export default function LoadingScreen({ progress }: LoadingScreenProps) {
   const [fakeProgress, setFakeProgress] = useState(0);
-  const realProgressReceived = !!progress && progress.total > 1;
+  const realProgressReceived = !!progress && progress.loaded > 0;
 
   useEffect(() => {
     // Usar fake progress si no tenemos progreso real detallado
@@ -23,7 +23,7 @@ export default function LoadingScreen({ progress }: LoadingScreenProps) {
     return () => clearInterval(interval);
   }, [realProgressReceived]);
 
-  const percentage = realProgressReceived && progress && progress.total > 1
+  const percentage = realProgressReceived && progress
     ? Math.min(Math.round(15 + (progress.loaded / progress.total) * 85), 100)
     : Math.min(Math.round(fakeProgress), 100);
 
@@ -60,11 +60,8 @@ export default function LoadingScreen({ progress }: LoadingScreenProps) {
               boxShadow: '0 0 10px var(--color-principal)'
             }}></div>
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '0.5rem', fontSize: '0.8rem', opacity: 0.7 }}>
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: '0.5rem', fontSize: '0.8rem', opacity: 0.7 }}>
             <span>{percentage}%</span>
-            {realProgressReceived && progress && progress.total > 1 && (
-              <span>{progress.loaded} / {progress.total} rondas</span>
-            )}
           </div>
         </div>
 
@@ -72,7 +69,7 @@ export default function LoadingScreen({ progress }: LoadingScreenProps) {
           {percentage < 30 ? 'Despertando a los DJ...' : 
            percentage < 60 ? 'Afinando los bajos...' : 
            percentage < 90 ? 'Cargando temazos...' : 
-           '¡Casi listos!'}
+           percentage===100?'¡Todo listo!':'¡Casi listos!'}
         </p>
       </div>
 

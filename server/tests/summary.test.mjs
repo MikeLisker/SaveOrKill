@@ -39,6 +39,24 @@ test('Versus con posiciones mezcladas muestra solo imágenes del ganador',async 
   }
 });
 import axios from 'axios';
+
+test('Empate de artistas usa los dos retratos antes que las carátulas',async t=>{
+  t.mock.method(axios,'get',async (url,{params}={})=>url.endsWith('/search/artist')
+    ? {data:{data:[{name:params.q,picture_big:'foto-'+params.q}]}}
+    : {data:{}});
+  const room=session(2,{mode:'eliminate',selectionType:'versus',versusConfig:{type:'artist',option1:'Grupo Uno',option2:'Grupo Dos'}});
+  await room.ready;
+  vote(room,['a','b']);
+  assert.deepEqual(gameStats(room).images,['foto-Grupo Uno','foto-Grupo Dos']);
+});
+
+test('Empate con canciones mezcladas conserva la carátula de cada lado en orden',async t=>{
+  t.mock.method(axios,'get',async()=>({data:{}}));
+  const room=session(2,{mode:'save',selectionType:'versus',versusConfig:{type:'genre',option1:'Pop',option2:'Rock'}});
+  await room.ready;
+  vote(room,['a','b']);
+  assert.deepEqual(gameStats(room).images,['b','a']);
+});
 // Adelantar el reloj de las solicitudes simuladas sin esperar los límites de red.
 let clock=Date.now();
 test.beforeEach(t=>{t.mock.method(Date,'now',()=>clock+=10000);});

@@ -3,7 +3,7 @@ import HostWait from '../components/HostWait';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { socket } from '../socket';
 import SpotifyButton from '../components/SpotifyButton';
-import { Music, Play, Pause, Heart, Skull, Check } from 'lucide-react';
+import { Music, Play, Pause } from 'lucide-react';
 import { registerAudioElement } from '../background/audioSource';
 import { setVisualMode } from '../background/visualState';
 import { CLIP_MS, playClip, playSequence, primeAudio, type Playback } from '../previewAudio';
@@ -11,6 +11,22 @@ import type { Round, GameMode, Song, Vote } from '../types';
 
 // Duración del contador de votación (antes 10s, ahora 15s a petición).
 const VOTING_SECONDS = 15;
+const playingLabel = 'Reproduciendo';
+const waveHeights = [55,86,68,100,55,76,96,63,48,65,74,43,53,30,20];
+
+function VoteClock({seconds, mode}: {seconds:number; mode:GameMode}) {
+  const bars = waveHeights.map((height, index) => (
+    <i key={index} style={{height: height + '%'}}
+      data-lit={index * VOTING_SECONDS < seconds * waveHeights.length} />
+  ));
+  return (
+    <div className="vote-clock" data-mode={mode} role="timer" aria-label={seconds === 1 ? '1 segundo' : seconds + ' segundos'}>
+      <span aria-hidden="true">{bars}</span>
+      <b key={seconds}>{seconds}</b>
+      <span aria-hidden="true">{bars}</span>
+    </div>
+  );
+}
 
 interface GamePlayProps {
   audioRef: React.RefObject<HTMLAudioElement>;
@@ -25,6 +41,8 @@ interface GamePlayProps {
   votes: Vote[];
   onTimerEnd: () => void;
 }
+
+const voteTint=({1:0.14,2:0.24,3:0.35} as Record<string,number>)[new URLSearchParams(location.search).get('tono')??'3']??0.35;
 
 export default function GamePlay({ round, totalRounds, period, roomId, isHost, gameMode, selectionType, votes, onTimerEnd, clock, audioRef }: GamePlayProps) {
   const [selectedSong, setSelectedSong] = useState<string | null>(null);
@@ -123,14 +141,11 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
 
   return (
     <>
-      <h2 className="round-number">
+      {(!showingPreview || !song) && <h2 className="round-number">
         {selectionType === 'year' && (round.yearLabel || period)
           ? (round.yearLabel ? 'Año ' + round.yearLabel : period)
           : <>Ronda {round.roundNumber}/{totalRounds}{period && <small>{period}</small>}</>}
-        {showingPreview && song && (
-          <span className="preview-count">Canción {currentPreviewIndex + 1}/{round.songs.length}</span>
-        )}
-      </h2>
+      </h2>}
       {previewsPlayed && !votingStarted && (
         <h2 className="repeat-title">Repite la canción que te perdiste</h2>
       )}
@@ -156,9 +171,35 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
       )}
 
       {showingPreview && currentPreviewIndex >= 0 && currentPreviewIndex < round.songs.length && (
-        <section className="live-clip" data-entering={currentPreviewIndex === 0} data-ending={
+        <section className="live-clip" data-mode={gameMode} data-entering={currentPreviewIndex === 0} data-ending={
           currentPreviewIndex === round.songs.length - 1 && status === 'playing' && clip.remainingMs <= 320
         }>
+          <div role="status" className="clip-status">
+            {status === 'blocked' || status === 'failed' ? (
+              <button type="button" className="btn btn--white" onClick={() => sequence.current?.resume()}>
+                <Play size={18} /> {status === 'blocked' ? 'Activar sonido' : 'Reintentar audio'}
+              </button>
+            ) : status === 'loading' ? <span className="audio-loading">Cargando audio…</span> : (
+              <span key={gameMode} className="now-playing" data-mode={gameMode}>
+                <span className="play-word">{Array.from(playingLabel, (letter, i) => (
+                  <span key={i} style={{animationDelay: i * 88 + 'ms'}}>{letter}</span>
+                ))}</span>
+                <span className="play-pulse" aria-hidden="true">
+                  {[0, 1, 2].map(i => <i key={i} style={{animationDelay: (playingLabel.length + i) * 88 + 'ms'}} />)}
+                </span>
+              </span>
+            )}
+          </div>
+          <div className="clip-stat clip-round">
+            {selectionType === 'year' && (round.yearLabel || period) ? (
+              <>Año<strong>{round.yearLabel || period?.replace(/^Año /, '')}</strong></>
+            ) : (
+              <>Ronda<strong>{round.roundNumber}<small> / {totalRounds}</small></strong>{period && <em>{period}</em>}</>
+            )}
+          </div>
+          <div className="clip-stat clip-count">
+            Canción<strong>{currentPreviewIndex + 1}<small> / {round.songs.length}</small></strong>
+          </div>
           {/* Conserva la portada anterior durante el fundido y prepara solo la siguiente. */}
           <div className="live-cover">
             {[currentPreviewIndex - 1, currentPreviewIndex, currentPreviewIndex + 1].map(index => {
@@ -177,15 +218,6 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
               <h3><TrackText text={song.name}/></h3>
               <p><TrackText text={song.artist}/></p>
             </div>
-            <div role="status" className="clip-status">
-              {status === 'blocked' || status === 'failed' ? (
-                <button type="button" className="btn btn--white" onClick={() => sequence.current?.resume()}>
-                  <Play size={18} /> {status === 'blocked' ? 'Activar sonido' : 'Reintentar audio'}
-                </button>
-              ) : status === 'loading' ? <span className="audio-loading">Cargando audio…</span> : (
-                <span className="now-playing" data-mode={gameMode}>Reproduciendo<span aria-hidden="true">...</span></span>
-              )}
-            </div>
             {clock.voting !== null && <small>Votación abierta · {timer} s</small>}
           </div>
         </section>
@@ -193,39 +225,17 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
 
       {!showingPreview && (
         <>
-          {votingStarted && (
-            <div className="vote-clock" style={{ width: '100%', maxWidth: 'clamp(300px, 90vw, 600px)', margin: 'clamp(0.2rem, 0.5vw, 0.3rem) auto', padding: '0 clamp(0.3rem, 1vw, 0.5rem)' }}>
-              <div style={{
-                width: '100%',
-                height: 'clamp(6px, 1.5vw, 10px)',
-                background: 'rgba(255,255,255,0.1)',
-                borderRadius: 'clamp(4px, 1vw, 6px)',
-                overflow: 'hidden',
-                boxShadow: '0 0 15px rgba(0,0,0,0.3)'
-              }}>
-                <div style={{
-                  width: `${(timer / VOTING_SECONDS) * 100}%`,
-                  height: '100%',
-                  background: '#fff',
-                  borderRadius: '6px',
-                  transition: 'width 1s linear, box-shadow 0.3s ease',
-                  boxShadow: timer <= 3 ? '0 0 20px rgba(250, 86, 73, 0.9)' : '0 0 12px rgba(255, 255, 255, 0.6)'
-                }} />
-              </div>
-              <div style={{ textAlign: 'center', marginTop: 'clamp(0.1rem, 0.5vw, 0.2rem)', fontSize: 'clamp(0.85rem, 3vw, 1rem)', fontWeight: 'bold', color: '#fff' }}>
-                {timer}s
-              </div>
-            </div>
-          )}
-
           {votingStarted && previewsPlayed && (
             <p
               className="voting-hint"
               style={{ color: gameMode === 'eliminate' ? 'var(--color-eliminate)' : 'var(--color-save)' }}
             >
-              {gameMode === 'eliminate' ? <Skull size={18} /> : <Heart size={18} />}
-              Toca la canción que quieres {gameMode === 'eliminate' ? 'ELIMINAR' : 'SALVAR'}
+              Elige qué canción {gameMode === 'eliminate' ? 'ELIMINAR' : 'SALVAR'}
             </p>
+          )}
+
+          {votingStarted && (
+            <VoteClock seconds={timer} mode={gameMode} />
           )}
 
           <TrackGrid count={round.songs.length}>
@@ -255,6 +265,7 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
                     cursor: canVote ? 'pointer' : 'default',
                     opacity: previewsPlayed ? 1 : 0.5,
                     ['--card-accent' as string]: accent,
+                    ['--vote-tint' as string]: voteTint,
                   }}
                 >
                   <div className="song-art" style={{ maxWidth: selectionType === 'versus' ? 'clamp(140px, 38vw, 340px)' : undefined }}>
@@ -270,13 +281,12 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
                         display: 'block',
                         objectFit: 'cover',
                         borderRadius: 'var(--radius-md)',
-                        boxShadow: isSelected
-                          ? `0 16px 44px -8px ${accent}`
-                          : '0 10px 30px rgba(0,0,0,0.4)',
+                        boxShadow: '0 10px 30px rgba(0,0,0,0.4)',
                         transition: 'box-shadow 0.3s ease',
                       }}
                     />
 
+                    {canVote && isSelected && <span className="my-vote">Tu voto</span>}
                     {votingStarted && voteCount > 0 && (
                       <div
                         className="vote-badge"
@@ -286,27 +296,6 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
                         }}
                       >
                         {voteCount}
-                      </div>
-                    )}
-
-                    {/* Icono de modo persistente: qué pasa si toco esta tarjeta. */}
-                    {canVote && !isSelected && (
-                      <div
-                        className="song-mode-badge"
-                        aria-hidden="true"
-                        style={{ backgroundColor: accent, opacity: 0.9 }}
-                      >
-                        {isEliminate ? <Skull size={16} /> : <Heart size={16} />}
-                      </div>
-                    )}
-
-                    {/* Confirmación clara de que este es tu voto actual. */}
-                    {isSelected && votingStarted && (
-                      <div
-                        className="song-vote-ribbon"
-                        style={{ backgroundColor: accent, boxShadow: `0 -6px 20px -4px ${accent}` }}
-                      >
-                        <Check size={16} /> Tu voto
                       </div>
                     )}
 
@@ -364,13 +353,13 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
           {/* Acción de la pantalla: debajo de las canciones, para que quede
               al alcance del pulgar y después de haberlas visto todas. */}
           {!votingStarted && previewsPlayed && (
-            <div style={{ textAlign: 'center', marginBottom: 'var(--space-md)', width: '100%' }}>
+            <div className="vote-action" style={{ textAlign: 'center', width: '100%' }}>
               {isHost ? (
                 <button
                   type="button"
-                  className="btn btn--white btn--lg"
+                  className="btn btn--white btn--lg start-vote"
                   onClick={handleStartVoting}
-                  style={{ width: 'clamp(180px, 60vw, 300px)' }}
+
                 >
                   VOTAR
                 </button>
