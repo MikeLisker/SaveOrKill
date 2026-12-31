@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import './catalog.mjs';
@@ -5,6 +6,36 @@ import axios from 'axios';
 import {GENRE_ARTISTS} from '../dist/deezer.js';
 import {clean} from '../dist/songRules.js';
 import {createRoom,startGame,generateRound,resetGame} from '../dist/gameManager.js';
+
+const catalog=JSON.parse(readFileSync(new URL('../data/genreArtists.json',import.meta.url),'utf8'));
+test('identidades y referencias de los 44 géneros',()=>{
+  assert.equal(Object.keys(catalog).length,44);
+  const aliases=[['tupac','2pac'],['jhay cortez','jhayco'],['txt','tomorrow x together'],
+    ['cat stevens','yusuf cat stevens'],['johan sebastian bach','johann sebastian bach'],
+    ['george friedrich handel','george frideric handel'],['antony santos','anthony santos']];
+  for(const [genre,{artists,sources}] of Object.entries(catalog)){
+    const identities=new Set(),names=new Set();
+    for(const {name,id,source} of artists){
+      assert.ok(name.trim() && sources[source],genre+' '+name);
+      const url=new URL(sources[source]);
+      assert.ok(['everynoise.com','musicbrainz.org'].includes(url.hostname));
+      assert.match(id,url.hostname==='musicbrainz.org'?/^[a-f0-9-]{36}$/:/^[a-zA-Z0-9]{22}$/);
+      identities.add(id);
+      const key=clean(name).replace(/^the /,'').replace(/\b(y|and)\b/g,'').replace(/ +/g,' ').trim();
+      names.add(aliases.find(group=>group.includes(key))?.[0]??key);
+    }
+    assert.equal(identities.size,60,genre);
+    assert.equal(names.size,60,genre);
+  }
+});
+test('separación de géneros en los duelos',()=>{
+  assert.ok(GENRE_ARTISTS.rock.includes('Alanis Morissette'));
+  assert.ok(!GENRE_ARTISTS.pop.includes('Alanis Morissette'));
+  for(const [left,right] of [['rock','pop'],['rock','rock en espanol'],['pop','pop latino'],['reggaeton','vallenato']]){
+    const ids=new Set(catalog[left].artists.map(a=>a.id));
+    assert.deepEqual(catalog[right].artists.filter(a=>ids.has(a.id)),[]);
+  }
+});
 
 test('60 artistas diferentes por cada género',()=>{
   for(const [g,names] of Object.entries(GENRE_ARTISTS)){
