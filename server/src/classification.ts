@@ -116,11 +116,14 @@ export async function genreMatch(song:Song,track:Song,albumId?:number){
     if(g==='colombiano'){
       if(labels.some(l=>urban.test(l)||/\b(pop|rock|dance|reggae|electronic\w*)\b/.test(l)))return false;
       if(specific.length)return specific.some(l=>traditional.test(l));
-      return !!(belongs('vallenato',track.artist)||belongs('cumbia',track.artist)||traditional.test(clean(track.albumName??'')));
+      return !!(known||belongs('vallenato',track.artist)||belongs('cumbia',track.artist)||traditional.test(clean(track.albumName??'')));
     }
     if(labels.some(l=>tags[g]?.test(l)||(' '+l+' ').includes(' '+g+' ')))return true;
     // Una categoría genérica necesita otra señal. Nunca ignorar etiquetas incompatibles.
-    if(!specific.length)return latin.has(g) && !!(consensus && (known || (' '+clean(track.albumName??'')+' ').includes(' '+g+' ')));
+    if(!specific.length){
+      const albumMatch=(' '+clean(track.albumName??'')+' ').includes(' '+g+' ');
+      return latin.has(g) && !!((known && (albumMatch || song.sources)) || (consensus && albumMatch));
+    }
     return !!(corroborated && broad[g] && specific.every(l=>broad[g].test(l)));
   }catch{return false}
 }

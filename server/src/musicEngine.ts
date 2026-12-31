@@ -1,12 +1,15 @@
 import type {GameConfig,Room,Song} from './types.js';
-import {genreSongs,periodSongs,resolveTrack} from './catalog.js';
+import {genreMatch} from './classification.js';
+import {genreNames,genreArtist,genreTop} from './deezer.js';
+import {genreSongs,popRockSongs,periodSongs,resolveTrack} from './catalog.js';
 import {artistDeck,historyKeys,recency,selectionHistory,rememberRound} from './artistMode.js';
-import {clean,keys,unique} from './songRules.js';
+import {clean,keys,unique,songKey} from './songRules.js';
 import {fisherYatesShuffle} from './shuffle.js';
 
 type Mode=Exclude<GameConfig['selectionType'],'versus'>;
 type PreparedRound={songs:Song[];groups:Map<string,Song[]>;order?:[string,string]};
 type Plan={
+  draws?:Awaited<ReturnType<typeof genreDraw>>[];
   type:Mode;
   pools:Song[][];
   scopes:string[];
@@ -20,9 +23,73 @@ type Plan={
 const plans=new WeakMap<Room,Plan>();
 export function clearPlan(room:Room){clearTimeout(plans.get(room)?.timer);plans.delete(room)}
 
+// Las listas solo aportan evidencia sobre el género de una grabación.
+export async function genreDraw(room:Room,value:string){
+  const g=clean(value),names=genreNames(g);
+  const history=selectionHistory(room,'genre:'+g);
+  // Rock y Pop usan la coincidencia de pop rock, no necesitan las demás listas.
+  const checkCrossover=g==='pop'||g==='rock';
+  const evidence=new Map((checkCrossover?[]:await genreSongs(value)).map(s=>[songKey(s),s]));
+  const mixed=checkCrossover?await popRockSongs():new Set<string>();
+  const pool:Song[]=[];
+  const deferred:Song[]=[];
+  // Un artista con muchas ediciones incompatibles no bloquea a los demás.
+  async function* candidates(name:string){
+    const artist=await genreArtist(name);
+    if(!artist)return;
+    const seen=new Set<string>();
+    for(const offset of [0,25]){
+      const page=unique(await genreTop(artist.id,artist.name,offset));
+      for(const song of offset?page:fisherYatesShuffle(page)){
+        const id=songKey(song);
+        if(seen.has(id))continue;
+        seen.add(id);
+        const candidate={...song,selectionGenre:g,popRock:mixed.has(id),sources:evidence.get(id)?.sources};
+        if(recency(candidate,history)<1){deferred.push(candidate);continue}
+        yield candidate;
+      }
+    }
+  }
+  const queue=names.map(candidates);
+  const postponed:Song[]=[];
+  async function take(allowed:(s:Song)=>boolean):Promise<Song|undefined>{
+    const ready=postponed.findIndex(allowed);
+    if(ready>=0)return postponed.splice(ready,1)[0];
+    while(queue.length){
+      const artist=queue.shift()!;
+      try{
+        for(let turn=1;turn<=3;turn++){
+          const item=await artist.next();
+          if(item.done)break;
+          const s=item.value;
+          pool.push(s);
+          if(allowed(s)){
+            // Descartar discos incompatibles antes de pedir la ficha de cada pista.
+            const track=s.albumId && !await genreMatch(s,s,s.albumId)?undefined:await resolveTrack(s);
+            if(track && allowed(track)){
+              if(recency(track,history)===1)return track;
+              deferred.push(track);
+            }
+          }
+          if(turn===3)queue.push(artist);
+        }
+      }catch(error){console.warn('[Género] Falló una consulta de catálogo',g,(error as Error).message)}
+    }
+    // Una canción anterior solo vuelve si ya no queda una alternativa nueva.
+    deferred.sort((a,b)=>recency(b,history)-recency(a,history));
+    while(deferred.length){
+      const s=deferred.shift()!;
+      if(!allowed(s))continue;
+      const track=await resolveTrack(s);
+      if(track && allowed(track))return track;
+    }
+  }
+  return {pool,take,restore:(song:Song)=>postponed.push(song)};
+}
+
 async function source(room:Room,type:Mode,value:string,n:number,rounds:number){
   if(type==='artist')return artistDeck(room,value,n,rounds);
-  if(type==='genre')return genreSongs(value,n*rounds);
+
   return periodSongs(parseInt(value,10),type==='decade');
 }
 
@@ -36,24 +103,22 @@ export async function planGame(room:Room,config:GameConfig,progress?:(done:numbe
   const step=type==='year'?1:10;
   if(range && (!Number.isInteger(range.start)||!Number.isInteger(range.end)||range.start<1960||range.end>2025||
       range.end<range.start||range.start%step||range.end%step))return false;
-  const wanted=range?(range.end-range.start)/step+1:config.totalRounds??20;
-  if(!Number.isInteger(wanted)||wanted<1||wanted>(range?66:20))return false;
+  const limit=n>=5?10:n>=3?15:20;
+  const wanted=range?(range.end-range.start)/step+1:config.totalRounds??limit;
+  if(!Number.isInteger(wanted)||wanted<1||wanted>limit)return false;
   const values=vs?[duel!.option1,duel!.option2]:[range?String(range.start):config.artist && type==='artist'?config.artist:config.genre??''];
   if(values.some(v=>typeof v!=='string'||!v.trim()||v.length>100))return false;
   if(vs && (clean(values[0])===clean(values[1]) || ((type==='year'||type==='decade') && values.some(v=>!/^\d{4}s?$/.test(v) || parseInt(v)<1960 || parseInt(v)>2025 || type==='decade' && parseInt(v)%10!==0))))return false;
-  const pools=await Promise.all(values.map(v=>source(room,type,v,vs?1:n,range?1:wanted)));
+  const draws=type==="genre"?await Promise.all(values.map(v=>genreDraw(room,v))):undefined;
+  const pools=draws?.map(d=>d.pool)??await Promise.all(values.map(v=>source(room,type,v,vs?1:n,range?1:wanted)));
   if(room.gameConfig!==config)return false;
-  const plan:Plan={type,pools,invalid:new Set(),scopes:values.map(v=>type+':'+(type==='year'||type==='decade'?parseInt(v):clean(v))),last:new Map(),rounds:[],seen:new Set(),period:range?range.start:undefined};
+  const plan:Plan={type,draws,pools,invalid:new Set(),scopes:values.map(v=>type+':'+(type==='year'||type==='decade'?parseInt(v):clean(v))),last:new Map(),rounds:[],seen:new Set(),period:range?range.start:undefined};
   plans.set(room,plan);
-  const capacity=vs?Math.min(pools[0].length,pools[1].length,Math.floor(unique(pools.flat()).length/2)):
+  const capacity=draws?wanted:vs?Math.min(pools[0].length,pools[1].length,Math.floor(unique(pools.flat()).length/2)):
     Math.floor(pools[0].length/n);
   if(!capacity)return false;
   room.totalRounds=range?wanted:Math.min(wanted,capacity);
-  if(type==='genre'&&!vs){
-    const counts=new Map<string,number>();
-    for(const s of pools[0])counts.set(clean(s.artist),(counts.get(clean(s.artist))??0)+1);
-    while(room.totalRounds && [...counts.values()].reduce((sum,c)=>sum+Math.min(c,room.totalRounds),0)<room.totalRounds*n)room.totalRounds--;
-  }
+
   if(!room.totalRounds)return false;
   for(let i=1;i<=room.totalRounds;i++){
     const ready=await prepareRound(room,plan,i);
@@ -126,8 +191,8 @@ function choose(plan:Plan,pool:Song[],round:number,chosen:Song[],history:Set<str
     const a=clean(songs[0].artist);
     const previous=history.findIndex(h=>h.has('artist:'+a));
     const novelty=[.12,.35,.60,.85][previous]??1;
-    const variety=plan.type==='genre'?Math.min(1,Math.sqrt(songs.length/5)):1;
-    return variety*novelty*Math.max(...songs.map(s=>Math.max(.01,artistWeight(distance(s)))*score(s)));
+
+    return novelty*Math.max(...songs.map(s=>Math.max(.01,artistWeight(distance(s)))*score(s)));
   });
   return options && draw(options,s=>score(s)*(plan.type==='year'?1:[1,.85,.70][s.tier??1]));
 }
@@ -141,8 +206,25 @@ async function prepareRound(room:Room,plan:Plan,round:number){
   const picked:Song[]=[];
   const locked=new Set(plan.seen);
   const compatible=(s:Song,selected:Song[])=>plan.type==='artist'||!selected.some(p=>p&&artists(p).some(a=>artists(s).includes(a)));
+  if(plan.draws){
+    const used=(s:Song)=>known(plan.seen,s)||plan.seen.has('lead:'+clean(s.artist));
+    const draw=(side:number)=>plan.draws![side].take(s=>!used(s)&&compatible(s,picked));
+    const batch=await Promise.all(sides.map(draw));
+    for(const [i,side] of sides.entries()){
+      let song=batch[i];
+      if(song&&!used(song)&&!compatible(song,picked)){
+          plan.draws[side].restore(song);
+          song=undefined;
+        }
+        if(!song||used(song))song=await draw(side);
+      if(!song)return;
+      picked.push(song);
+      plan.seen.add('lead:'+clean(song.artist));
+      add(plan.seen,song);
+    }
+  }
   const rejected=new Set<string>();
-  for(let batch=0;batch<12 && picked.filter(Boolean).length<sides.length;batch++){
+  for(let batch=0;!plan.draws && batch<12 && picked.filter(Boolean).length<sides.length;batch++){
     if(plans.get(room)!==plan)return;
     const selected=picked.filter(Boolean);
     const tasks:{song:Song;index:number}[]=[];
@@ -220,7 +302,7 @@ async function renew(room:Room,plan:Plan){
         const pool=side>=0?plan.pools[side]:await periodSongs(parseInt(scope.split(':')[1]),plan.type==='decade');
         const rest=ready.songs.filter(x=>x!==song);
         const compatible=(s:Song)=>plan.type==='artist'||rest.every(t=>!artists(t).some(a=>artists(s).includes(a)));
-        const spare=pool.filter(s=>!known(plan.seen,s)&&compatible(s));
+        const spare=pool.filter(s=>(!plan.draws||clean(s.artist)===clean(song.artist))&&!known(plan.seen,s)&&compatible(s));
         for(const s of spare.slice(0,4)){
           const replacement=await resolveTrack(s);
           if(!pending())return;

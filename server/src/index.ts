@@ -1,4 +1,4 @@
-import {reactionGate,revealStart} from './reactions.js';
+import {reactionGate} from './reactions.js';
 // Carga server/.env antes que nada: sin esto, SPOTIFY_CLIENT_ID/SECRET
 // nunca llegaban a process.env aunque el archivo existiera.
 import 'dotenv/config';
@@ -209,7 +209,6 @@ function endRound(roomId: string) {
   const room = gameManager.getRoom(roomId);
   if (room?.currentRound) {
     finished.add(room.currentRound);
-    revealStart.set(room.currentRound,Date.now());
     countRound(room);
   }
   console.log(`[round] Fin de ronda en sala ${roomId}`);
@@ -443,8 +442,8 @@ io.on('connection', (socket) => {
     if(typeof message?.roomId!=='string'||!socket.rooms.has(message.roomId))return;
     const room=gameManager.getRoom(message.roomId);
     const round=room?.currentRound;
-    if(!room||!round||highlights.has(room))return;
-    const event=allowReaction(room,socket.id,message,previewStart.get(round),votingStart.get(round));
+    if(!room||!round)return;
+    const event=allowReaction(room,socket.id,message,previewStart.get(round));
     if(event)io.to(room.id).volatile.emit('reaction',event);
   });
 

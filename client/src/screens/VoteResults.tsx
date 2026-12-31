@@ -1,4 +1,3 @@
-import Reactions from '../components/Reactions';
 import {TrackGrid,TrackText} from '../components/TrackGrid';
 import HostWait from '../components/HostWait';
 import {Check,X} from 'lucide-react';
@@ -19,7 +18,7 @@ interface VoteResultsProps {
   onEndGame?: () => void;
 }
 
-export default function VoteResults({ roomId, mode, round, votes, players, isHost, totalRounds, onNextRound, onEndGame }: VoteResultsProps) {
+export default function VoteResults({ mode, round, votes, players, isHost, totalRounds, onNextRound, onEndGame }: VoteResultsProps) {
   const [advancing,setAdvancing]=useState(false);
   useEffect(()=>{
     if(!advancing)return;
@@ -103,7 +102,6 @@ export default function VoteResults({ roomId, mode, round, votes, players, isHos
   if(revealing && maxVotes>0) {
     const tied=Array.from(counts.values()).filter(n=>n===maxVotes).length>1;
     return <section ref={stage} className="round-reveal" data-all-out={!round.songs.some(song=>saved(counts.get(song.id)??0))} role="status">
-      <Reactions phase="reveal" roomId={roomId} roundNumber={round.roundNumber}/>
       <h1>{round.yearLabel ? 'Año '+round.yearLabel : 'Ronda '+round.roundNumber}{tied && ' · Empate'}</h1>
       <TrackGrid count={round.songs.length}>
         {round.songs.map(song=>{

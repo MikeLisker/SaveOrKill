@@ -1,3 +1,4 @@
+import Reactions from './components/Reactions';
 import {rememberSelection,recentSelections} from './recentSelections';
 import './catalogNotice.css';
 import { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react';
@@ -732,6 +733,9 @@ function App() {
       </Header>
       {room && catalogNotice && <div className="catalog-notice" role="status">{catalogNotice}</div>}
       {room && <div className="room-corner">Sala <strong>{room.id}</strong></div>}
+      {room && currentRound && clock.preview!==null &&
+        ['gameplay','vote-results','game-finished'].includes(currentScreen) &&
+        <Reactions roomId={room.id} roundNumber={currentRound.roundNumber} screen={currentScreen}/>}
       <div className="container" data-screen={currentScreen} key={currentScreen}>
         {/* Aviso permanente si no hay servidor: antes esto fallaba en silencio */}
         {!isConnected && (

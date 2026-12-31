@@ -3,7 +3,7 @@ import {periodMatch,chartYear,genreMatch,supportsGenre,suitablePlaylist} from '.
 import axios from 'axios';
 import type {Song} from './types.js';
 import {clean,songKey,unique,validVersion,excludedRecording} from './songRules.js';
-import {metadata,searchByGenre,yearPlaylistMap} from './deezer.js';
+import {metadata,yearPlaylistMap} from './deezer.js';
 import {readFileSync} from 'node:fs';
 import {musicMetadata} from './musicMetadata.js';
 
@@ -36,7 +36,7 @@ async function batches<T,R>(entries:T[],size:number,fn:(x:T)=>Promise<R>){
 }
 
 // Dos listas distintas deben coincidir en la misma canción, no solo en el artista.
-async function popRockSongs(){
+export async function popRockSongs(){
   const lists=await list('/search/playlist',{q:'pop rock',limit:25});
   const ids=new Set<number>();
   for(const p of lists.sort((a,b)=>(b.nb_fans||0)-(a.nb_fans||0))){
@@ -77,7 +77,7 @@ async function popRockSongs(){
   return supported;
 }
 
-export async function genreSongs(genre:string,needed:number):Promise<Song[]> {
+export async function genreSongs(genre:string):Promise<Song[]> {
   const key=clean(genre);
   const crossover=key==='rock'||key==='pop'?popRockSongs():undefined;
   const terms=searches[key]??[genre,genre+' hits',genre+' classics'];
@@ -120,11 +120,6 @@ export async function genreSongs(genre:string,needed:number):Promise<Song[]> {
   const candidates=unique([...rows.values()]
     .filter(row=>!consensus || (presence.get(clean(row.song.artist))??0)>=2 || (key==='colombiano' && /bambuco|porro|cumbia|gaita|joropo|carranga|vallenato|folclor/.test(clean(row.song.albumName??''))))
     .sort((a,b)=>b.count-a.count || (b.song.rank??0)-(a.song.rank??0)).map(x=>({...x.song,sources:x.count,artistSources:presence.get(clean(x.song.artist))})));
-  // El catálogo de artistas anterior solo se activa si las listas no alcanzan.
-  if(!['colombiano','pop latino','j pop'].includes(key) && (candidates.length<needed || new Set(candidates.map(s=>clean(s.artist))).size<Math.min(needed,12))){
-    const backup=await searchByGenre(key);
-    candidates.push(...unique(backup).sort((a,b)=>(a.genrePosition??20)-(b.genrePosition??20)));
-  }
   const mixed=await crossover;
   return unique(candidates).filter(s=>supportsGenre(s,key) && !(key==='rock' && mixed?.has(songKey(s)))).map((song,i,a)=>({...song,popRock:mixed?.has(songKey(song)),selectionGenre:key,tier:i<a.length*.2?0:i<a.length*.5?1:2}));
 }

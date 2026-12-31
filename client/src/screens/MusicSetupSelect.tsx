@@ -10,13 +10,15 @@ interface MusicSetupSelectProps {
 export default function MusicSetupSelect({ mode, onSelectType }: MusicSetupSelectProps) {
   const [selectedType, setSelectedType] = useState<MusicSelectionType | null>(null);
   const [songCount, setSongCount] = useState(3);
-  const [totalRounds, setTotalRounds] = useState(10);
-  const [startYear, setStartYear] = useState(2000);
+  const [requestedRounds, setTotalRounds] = useState(10);
+  const [startYear, setStartYear] = useState(2011);
   const [endYear, setEndYear] = useState(2025);
   const [startDecade, setStartDecade] = useState(1990);
   const [endDecade, setEndDecade] = useState(2020);
   const MIN_ROUNDS = 1;
-  const MAX_ROUNDS = 20;
+  const count = selectedType === 'versus' ? 2 : songCount;
+  const MAX_ROUNDS = count >= 5 ? 10 : count >= 3 ? 15 : 20;
+  const totalRounds = Math.min(requestedRounds, MAX_ROUNDS);
   const MIN_YEAR = 1960;
   const MAX_YEAR = 2025;
   const MIN_DECADE = 1960;
@@ -99,15 +101,23 @@ export default function MusicSetupSelect({ mode, onSelectType }: MusicSetupSelec
                 </div>
                 <input type="range" aria-label={byYear ? 'Año inicial' : 'Década inicial'}
                   min={first} max={last} step={step} value={start}
-                  onChange={e => (byYear ? setStartYear : setStartDecade)(Math.min(end, Number(e.target.value)))} />
+                  onChange={e => {
+                    const value=Math.min(end,Number(e.target.value));
+                    if(byYear){ setStartYear(value); setEndYear(Math.min(endYear,value+MAX_ROUNDS-1)); }
+                    else setStartDecade(value);
+                  }} />
                 <input type="range" aria-label={byYear ? 'Año final' : 'Década final'}
                   min={first} max={last} step={step} value={end}
-                  onChange={e => (byYear ? setEndYear : setEndDecade)(Math.max(start, Number(e.target.value)))} />
+                  onChange={e => {
+                    const value=Math.max(start,Number(e.target.value));
+                    if(byYear){ setEndYear(value); setStartYear(Math.max(startYear,value-MAX_ROUNDS+1)); }
+                    else setEndDecade(value);
+                  }} />
               </div>
             </div>
           ) : (
             <div>
-              <h2 className="setup-label"><label htmlFor="rounds">Rondas</label></h2>
+              <h2 className="setup-label"><label htmlFor="rounds">Rondas · Máx. {MAX_ROUNDS}</label></h2>
               <strong className="round-value">{totalRounds}</strong>
               <div className="setup-rounds">
                 <button type="button" className="btn btn--primary" aria-label="Una ronda menos" disabled={totalRounds === MIN_ROUNDS}
@@ -127,7 +137,11 @@ export default function MusicSetupSelect({ mode, onSelectType }: MusicSetupSelec
             ) : (
               <div className="setup-count">
                 {[2, 3, 4, 5, 6].map(n => (
-                  <button className="btn btn--tile" type="button" key={n} aria-pressed={songCount === n} onClick={() => setSongCount(n)}>{n}</button>
+                  <button className="btn btn--tile" type="button" key={n} aria-pressed={songCount === n} onClick={() => {
+                    setSongCount(n);
+                    const cap = n >= 5 ? 10 : n >= 3 ? 15 : 20;
+                    setStartYear(Math.max(startYear,endYear-cap+1));
+                  }}>{n}</button>
                 ))}
               </div>
             )}

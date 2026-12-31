@@ -105,15 +105,16 @@ test('Si solo queda un invitado en espera, puede dirigir la partida', () => {
   game.removePlayer(room.id, 'b');
 });
 
-test('El respaldo de Rock consulta tops, conserva los 40 artistas y soporta 20 rondas de 6', async () => {
+test('Rock consulta un top 25 por artista y admite 10 rondas de 6', async () => {
   const start = calls.length;
   const songs = await deezer.searchByGenre('Rock');
   const paths = calls.slice(start);
   assert.ok(paths.some(path => path.endsWith('/top')));
   assert.ok(!paths.some(path => path.includes('/album')));
-  assert.equal(new Set(songs.map(s => s.artist)).size, 40);
-  assert.ok(songs.every(s => s.genrePosition >= 1 && s.genrePosition <= 20));
-  const rounds = await play({selectionType:'genre',genre:'rock',totalRounds:20,songsPerRound:6},20);
-  assert.equal(new Set(rounds.flat().map(s => s.id)).size,120);
+  assert.equal(new Set(songs.map(s => s.artist)).size, 60);
+  assert.ok(songs.every(s => s.genrePosition >= 1 && s.genrePosition <= 25));
+  const rounds = await play({selectionType:'genre',genre:'rock',totalRounds:10,songsPerRound:6},10);
+  assert.equal(new Set(rounds.flat().map(s => s.id)).size,60);
+  assert.equal(new Set(rounds.flat().map(s=>s.artist)).size,60);
   for (const round of rounds) assert.equal(new Set(round.map(s => s.artist)).size,6);
 });

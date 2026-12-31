@@ -6,11 +6,11 @@ import './Reactions.css';
 
 const choices=['😍','😭','🤮','🤔','🤘'];
 const labels=['Me encanta','Lloro','Qué asco','Pensando','Rock'];
-type Props={roomId:string;roundNumber:number;phase:'preview'|'reveal'};
-type Message=Props & {index:number;avatar:number};
+type Props={roomId:string;roundNumber:number;screen:string};
+type Message=Omit<Props,"screen"> & {index:number;avatar:number};
 type Bubble={id:number;emoji:string;avatar:number;right:boolean};
 
-export default function Reactions({roomId,roundNumber,phase}:Props){
+export default function Reactions({roomId,roundNumber,screen}:Props){
   const [open,setOpen]=useState(false);
   const [items,setItems]=useState<Bubble[]>([]);
   const last=useRef(-Infinity);
@@ -23,17 +23,17 @@ export default function Reactions({roomId,roundNumber,phase}:Props){
     const code=document.querySelector('.room-corner');
     code?.classList.add('with-reactions');
     return ()=>{panel?.classList.remove('reaction-space');code?.classList.remove('with-reactions')};
-  },[]);
+  },[screen]);
   useEffect(()=>{
     function receive(msg:Message){
-      if(msg.roomId!==roomId||msg.roundNumber!==roundNumber||msg.phase!==phase||!choices[msg.index]||document.hidden)return;
+      if(msg.roomId!==roomId||msg.roundNumber!==roundNumber||!choices[msg.index]||document.hidden)return;
       const id=++next.current;
       const item={id,emoji:choices[msg.index],avatar:msg.avatar,right:id%2===1};
       setItems(list=>[...list.slice(-11),item]);
     }
     socket.on('reaction',receive);
     return ()=>{socket.off('reaction',receive)};
-  },[roomId,roundNumber,phase]);
+  },[roomId,roundNumber]);
   useEffect(()=>{
     if(!open)return;
     function outside(e:PointerEvent){if(!bar.current?.contains(e.target as Node))setOpen(false)}
@@ -49,7 +49,7 @@ export default function Reactions({roomId,roundNumber,phase}:Props){
     const now=performance.now();
     if(!socket.connected||now-last.current<2000)return;
     last.current=now;
-    socket.volatile.emit('reaction',{roomId,roundNumber,phase,index});
+    socket.volatile.emit('reaction',{roomId,roundNumber,index});
   }
   return createPortal(<div className="reactions">
     <div className="reaction-stream" aria-hidden="true">

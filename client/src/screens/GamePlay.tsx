@@ -1,4 +1,3 @@
-import Reactions from '../components/Reactions';
 import {TrackGrid,TrackText} from '../components/TrackGrid';
 import HostWait from '../components/HostWait';
 import { useState, useEffect, useRef, useCallback } from 'react';
@@ -124,7 +123,6 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
 
   return (
     <>
-      {started && showingPreview && song && clock.voting===null && <Reactions phase="preview" roomId={roomId} roundNumber={round.roundNumber}/>}
       <h2 className="round-number">
         {selectionType === 'year' && (round.yearLabel || period)
           ? (round.yearLabel ? 'Año ' + round.yearLabel : period)

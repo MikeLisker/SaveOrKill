@@ -6,7 +6,7 @@ import {buildDeck,roomHistory} from '../dist/artistMode.js';
 import {validVersion,songKey} from '../dist/songRules.js';
 import {createRoom,startGame,resetGame,generateRound} from '../dist/gameManager.js';
 import {genreSongs} from '../dist/catalog.js';
-import {getTopGenres,searchGenres} from '../dist/deezer.js';
+import {GENRE_ARTISTS,getTopGenres,searchGenres} from '../dist/deezer.js';
 
 test('Distingue palabras en títulos de etiquetas de versiones',()=>{
   for(const title of ['Live Forever','I Live for You','Mix It Up','Cover Me','Sonata','Tema (2015 Remaster)',"Tema (Taylor's Version)"])assert.ok(validVersion(title),title);
@@ -24,8 +24,11 @@ test('Cuotas y redistribución para catálogos pequeños',()=>{
 });
 
 const config={mode:'save',selectionType:'genre',genre:'colombiano',songsPerRound:3,totalRounds:6};
-function track(i){return {id:10000+i,album:{id:980},title:'Tema '+i,preview:'https://cdnt-preview.dzcdn.net/fake',rank:i,artist:{name:'Grupo '+(i%30)}}}
-function mockLists(url){
+function track(i){return {id:10000+i,album:{id:980},title:'Tema '+i,preview:'https://cdnt-preview.dzcdn.net/fake',rank:i,artist:{name:GENRE_ARTISTS.colombiano[i%60]}}}
+function mockLists(url,params){
+  if(url.includes('/search/artist'))return {data:{data:[{name:params.q,id:GENRE_ARTISTS.colombiano.indexOf(params.q)+1}]}};
+  if(url.endsWith('/top'))return {data:{data:Array.from({length:8},(_,i)=>track(Number(url.split('/').at(-2))-1+i*60))}};
+
   if(url.endsWith('/album/980'))return {data:{genres:{data:[{name:'Cumbia'}]}}};
   if(url.includes('/search/playlist'))return {data:{data:[22,23].map(id=>({id,title:'Fiesta Colombia',nb_tracks:90}))}};
   if(url.includes('/playlist/')){
@@ -39,11 +42,11 @@ test('Colombiano aparece, rota artistas, sustituye una baja y mantiene 4 partida
   assert.ok((await searchGenres('colomb')).includes('colombiano'));
   let missing=true;
   t.mock.method(axios,'get',async(url,{params})=>{
-    const result=mockLists(url);if(result)return result;
+    const result=mockLists(url,params);if(result)return result;
     if(missing){missing=false;return {data:{}}}
     return {data:track(Number(url.split('/').at(-1))-10000)};
   });
-  assert.equal((await genreSongs('colombiano',18)).length,90);
+  assert.equal((await genreSongs('colombiano')).length,90);
   const room=createRoom('A','user',1);
   for(let game=0;game<5;game++){
     assert.ok(await startGame(room.id,config));
@@ -65,10 +68,10 @@ test('Colombiano aparece, rota artistas, sustituye una baja y mantiene 4 partida
 
 test('Al terminar la carga no requiere red para avanzar y solo registra lo jugado',async t=>{
   let online=true;
-  t.mock.method(axios,'get',async url=>mockLists(url)??({data:online?track(Number(url.split('/').at(-1))-10000):{}}));
+  t.mock.method(axios,'get',async (url,{params})=>mockLists(url,params)??({data:online?track(Number(url.split('/').at(-1))-10000):{}}));
   const room=createRoom('A','user',1);
-  assert.ok(await startGame(room.id,{...config,totalRounds:20,songsPerRound:6}));
-  assert.ok(room.catalogNotice);
+  assert.ok(await startGame(room.id,{...config,totalRounds:10,songsPerRound:6}));
+  assert.equal(room.totalRounds,10);
   assert.ok(await generateRound(room.id));
   online=false;
   const calls=axios.get.mock.callCount();

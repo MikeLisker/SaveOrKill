@@ -8,6 +8,7 @@ export interface Song {
   tier?:number;
   credits?:string[];
   references?:string[];
+  albumId?: number;
   genrePosition?: number; // Puesto original en el top del artista, antes de filtrar.
   id: string;
   name: string;

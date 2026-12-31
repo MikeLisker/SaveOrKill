@@ -21,14 +21,18 @@ if(mode==='audit'){
   console.log({total,older,same,unknown,later:total-older-same-unknown});
 }else if(mode==='simulate'){
   // Solo datos inventados, sin solicitudes salientes. Ejercicio de salas repetidas.
+  process.env.NODE_TEST_CONTEXT='synthetic';
+  const {GENRE_ARTISTS:{rock}}=await import('./dist/deezer.js');
   const games=Number(value==='rock'?100:value);
   if(!Number.isInteger(games)||games<1||games>1000)throw Error('Usa 1 a 1000 partidas');
   const room=createRoom('QA','local',1);
   const config={selectionType:'genre',mode:'save',genre:'rock',songsPerRound:3,totalRounds:10};
-  const tracks=Array.from({length:420},(_,i)=>({id:10000+i,album:{id:999},artist:{name:'Artista '+(i%42)},rank:420-i,
+  const tracks=Array.from({length:1500},(_,i)=>({id:10000+i,album:{id:999},artist:{name:rock[i%60]},rank:1500-i,
     title:'Tema '+i,preview:'https://cdnt-preview.dzcdn.net/fake'}));
   axios.head=async()=>({status:200,headers:{}});
-  axios.get=async(url)=>{
+  axios.get=async(url,{params}={})=>{
+    if(url.endsWith('/search/artist'))return {data:{data:[{name:params.q,id:rock.indexOf(params.q)+1}]}};
+    if(url.endsWith('/top'))return {data:{data:tracks.filter(t=>t.artist.name===rock[Number(url.split('/').at(-2))-1]).slice(params.index,params.index+params.limit)}};
     if(url.includes('/track/'))return {data:tracks[Number(url.split('/').pop())-10000]};
     if(url.endsWith('/album/999'))return {data:{genres:{data:[{name:'Rock'}]}}};
     if(url.includes('/search/playlist'))return {data:{data:[{id:1,title:'Rock',nb_tracks:100}]}};
@@ -48,7 +52,7 @@ if(mode==='audit'){
         if(seen.has(s.id))duplicates++;
         if(previous.has(s.id))shared++;
         if(r-(last.get(s.artist)??-5)<3)near++;
-        tiers[s.tier]++;total++;
+        tiers[s.genrePosition<=8?0:s.genrePosition<=16?1:2]++;total++;
         seen.add(s.id);last.set(s.artist,r);
       }
     }
