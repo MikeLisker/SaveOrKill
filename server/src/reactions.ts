@@ -7,7 +7,7 @@ export function reactionGate(){
     const round=room?.currentRound;
     if(!room?.isGameStarted || !round || message?.roomId!==room.id || message.roundNumber!==round.roundNumber ||
        room.waitingPlayers?.has(id) || !Number.isInteger(message.index) || message.index<0 || message.index>=5 ||
-       now-last<400)return;
+       now-last<2000)return;
     const player=room.players.find(p=>p.id===id);
     if(!player)return;
     const reveal=revealStart.get(round);

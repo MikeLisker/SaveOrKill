@@ -1,6 +1,5 @@
 import { setPreviewVolume } from '../previewVolume';
 import { useState, useEffect, useLayoutEffect, useRef } from 'react';
-import gsap from 'gsap';
 import { ChevronLeft, Volume1, Volume2, VolumeX } from 'lucide-react';
 
 interface HeaderProps {
@@ -32,23 +31,31 @@ export default function Header({ children, onBack, showBackButton = true, showVo
 
   const lastAudible = useRef(volume || 10);
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const barRef = useRef<HTMLDivElement>(null);
   const hideTimer = useRef<number | null>(null);
   const pressTimer = useRef<number | null>(null);
   const longPressed = useRef(false);
 
-  // Apertura con resorte via gsap en vez del keyframe CSS anterior.
-  // useLayoutEffect (no useEffect) para fijar el estado inicial antes del
-  // primer pintado y que no se vea un parpadeo a opacidad completa.
   useLayoutEffect(() => {
-    if (showBar && barRef.current) {
-      gsap.fromTo(
-        barRef.current,
-        { opacity: 0, scale: 0.9, y: -8 },
-        { opacity: 1, scale: 1, y: 0, duration: 0.35, ease: 'back.out(1.7)' }
-      );
+    const wrapper = wrapperRef.current;
+    const header = wrapper?.parentElement;
+    if (!wrapper || !header) return;
+    const neighbor = header.querySelector('.round-heading span') ?? wrapper.previousElementSibling;
+    function measure() {
+      const gap = wrapper!.getBoundingClientRect().left - (neighbor?.getBoundingClientRect().right ?? 0);
+      // Reserva 10 px frente al botón y 14 px junto al título.
+      wrapper!.dataset.below = String(gap < 136);
+      wrapper!.style.setProperty('--slider-width', (gap < 136 ? 150 : Math.min(168, Math.floor(gap - 24))) + 'px');
     }
-  }, [showBar]);
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(header);
+    if (neighbor) observer?.observe(neighbor);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [children, showVolume, showBackButton]);
 
   const hasHover = () => window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 
@@ -135,7 +142,7 @@ export default function Header({ children, onBack, showBackButton = true, showVo
   const Icon = silenced ? VolumeX : volume < 50 ? Volume1 : Volume2;
 
   return (
-    <header className="header-bar">
+    <header className="header-bar" data-volume-open={showBar}>
       {showBackButton && onBack ? (
         <button type="button" onClick={onBack} className="btn back-btn" aria-label="Volver">
           <ChevronLeft size={26} />
@@ -165,29 +172,24 @@ export default function Header({ children, onBack, showBackButton = true, showVo
             aria-expanded={showBar}
             aria-label={!showBar ? 'Volumen' : silenced ? 'Activar sonido' : 'Silenciar'}
             aria-pressed={silenced}
-            title={silenced ? 'Activar sonido' : `Silenciar · volumen ${volume}%`}
           >
             <Icon size={22} />
           </button>
 
-          {showBar && (
-            <div className="sound__bar" ref={barRef}>
-              <div className="sound__label"><span>{silenced ? 'Silenciado' : 'Volumen'}</span><strong>{isMuted ? 0 : volume}%</strong></div>
-              {deviceVolume && <small>Para esta canción usa los botones de volumen del dispositivo.</small>}
-              <input
-                type="range"
-                min="0"
-                max="100"
-                step="1"
-                value={isMuted ? 0 : volume}
-                onChange={handleVolumeChange}
-                className={`sound__range ${silenced ? 'is-muted' : ''}`}
-                style={{ ['--pct' as string]: `${isMuted ? 0 : volume}%` }}
-                aria-label="Volumen"
-                aria-valuetext={silenced ? 'Silenciado' : `${volume} por ciento`}
-              />
-            </div>
-          )}
+          <div className="sound__bar" aria-hidden={!showBar}>
+            <input
+              type="range" tabIndex={showBar ? 0 : -1}
+              min="0"
+              max="100"
+              step="1"
+              value={isMuted ? 0 : volume}
+              onChange={handleVolumeChange}
+              className={`sound__range ${silenced ? 'is-muted' : ''}`}
+              style={{ ['--pct' as string]: `${isMuted ? 0 : volume}%` }}
+              aria-label={deviceVolume ? "Volumen. Usa los botones del dispositivo para esta canción." : "Volumen"}
+              aria-valuetext={silenced ? 'Silenciado' : `${volume} por ciento`}
+            />
+          </div>
         </div>
       )}
     </header>

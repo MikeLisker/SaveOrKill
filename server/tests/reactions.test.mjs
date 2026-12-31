@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {reactionGate,revealStart} from '../dist/reactions.js';
 
-test('Reacciones por sala, ronda y jugador con límite de 400 ms y avatar del servidor',()=>{
+test('Reacciones por sala, ronda y jugador con límite de 2000 ms y avatar del servidor',()=>{
   const gate=reactionGate();
   const round={roundNumber:2,songs:[{},{}],votes:[]};
   const room={id:'ABC123',isGameStarted:true,currentRound:round,players:[{id:'a',avatar:7}],waitingPlayers:new Set()};
@@ -16,8 +16,8 @@ test('Reacciones por sala, ronda y jugador con límite de 400 ms y avatar del se
   for(const data of [{roomId:'OTHER'},{roundNumber:1},{index:-1},{index:5},{index:1.5},{phase:'reveal'}])
     assert.equal(send(0,data),undefined);
   assert.deepEqual(send(0,{avatar:12}),{...msg,avatar:7});
-  assert.equal(send(399),undefined);
-  assert.ok(send(400));
+  assert.equal(send(1999),undefined);
+  assert.ok(send(2000));
   assert.equal(send(26000),undefined);
   assert.equal(gate(room,'a',msg,0,20000,21000),undefined);
   revealStart.set(round,22000);

@@ -643,7 +643,7 @@ button.eliminate {
 }
 
 /* Botón de volver del header */
-.back-btn {
+.back-btn, .sound-btn, .reaction-toggle {
   --btn-color: var(--color-text);
   --btn-border: transparent;
   --btn-bg: var(--surface-1);
@@ -808,20 +808,7 @@ input[type='range']:active::-webkit-slider-thumb {
    cortar el sonido de golpe.
    ========================================================================== */
 
-.sound-btn {
-  --btn-border: transparent;
-  --btn-bg: var(--surface-1);
-  --btn-bg-hover: var(--surface-2);
 
-  width: var(--tap);
-  height: var(--tap);
-  min-height: var(--tap);
-  padding: 0;
-  flex: 0 0 auto;
-  border-radius: var(--radius-pill);
-  color: var(--color-text);
-  position: relative;
-}
 
 /* Estado silenciado: rojo y con un anillo que lo hace evidente de un vistazo */
 .sound-btn.is-muted {
@@ -839,43 +826,50 @@ input[type='range']:active::-webkit-slider-thumb {
   flex: 0 0 auto;
 }
 
-/* --- Barra de volumen ----------------------------------------------------
-   Aparece bajo el icono al pasar el ratón (escritorio) o al mantener
-   pulsado (móvil). En reposo el header queda limpio. */
 
 .sound__bar {
   position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  transform-origin: top right;
-  width: min(244px, 84vw);
-  padding: 14px 18px 2px;
-  border: 1px solid #ffc6ee38;
-  border-radius: 18px;
-  background: linear-gradient(135deg, #39203aef, #19141ef5);
-  box-shadow: 0 12px 32px #0007;
-  backdrop-filter: blur(20px);
-  z-index: var(--z-popover);
-}
-.sound__label {
+  right: 100%;
+  padding-right: 10px;
+  width: calc(var(--slider-width, 150px) + 10px);
   display: flex;
-  justify-content: space-between;
-  font-size: 14px;
-  font-weight: 600;
+  align-items: center;
+  transform-origin: right center;
+  transform: translateX(8px) scaleX(.8);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
-.sound__label strong { color: #ff93e1; font-variant-numeric: tabular-nums; }
-.sound-btn[aria-expanded="true"] { color: #ff93e1; background: #f542cb24; }
-
-/* Puente invisible hasta el icono: evita que se cierre al mover el ratón */
-.sound__bar::before {
-  content: '';
-  position: absolute;
-  top: -10px;
-  left: 0;
+.sound[data-below="true"] .sound__bar {
+  top: 100%;
   right: 0;
-  height: 10px;
+  padding: 4px 0 0;
+  width: var(--slider-width);
+  transform-origin: top right;
+  transform: translateY(-8px) scale(.88);
 }
-
+.sound__bar input[type=range] {
+  margin: 0;
+  padding: 0 12px;
+  background: rgba(39, 33, 43, .94);
+  background-clip: padding-box;
+  border: 7px solid transparent;
+  border-inline: 0;
+  border-radius: var(--radius-pill);
+  height: var(--tap);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .sound .sound__bar {
+    transition: opacity .18s ease-in-out, transform .18s ease-in-out, visibility 0s .18s;
+  }
+}
+.header-bar[data-volume-open=true] .sound .sound__bar {
+  transform: none;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
 :is(.sound, .setup-rounds) input[type='range'] {
   --track: linear-gradient(to right, #c652ff, #ff5ccf var(--pct), #ffffff26 var(--pct));
   min-width: 0;

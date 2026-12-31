@@ -20,7 +20,9 @@ export default function Reactions({roomId,roundNumber,phase}:Props){
   useLayoutEffect(()=>{
     const panel=document.querySelector('.container[data-screen]');
     panel?.classList.add('reaction-space');
-    return ()=>panel?.classList.remove('reaction-space');
+    const code=document.querySelector('.room-corner');
+    code?.classList.add('with-reactions');
+    return ()=>{panel?.classList.remove('reaction-space');code?.classList.remove('with-reactions')};
   },[]);
   useEffect(()=>{
     function receive(msg:Message){
@@ -45,7 +47,7 @@ export default function Reactions({roomId,roundNumber,phase}:Props){
   },[open]);
   function send(index:number){
     const now=performance.now();
-    if(!socket.connected||now-last.current<400)return;
+    if(!socket.connected||now-last.current<2000)return;
     last.current=now;
     socket.volatile.emit('reaction',{roomId,roundNumber,phase,index});
   }
@@ -60,9 +62,9 @@ export default function Reactions({roomId,roundNumber,phase}:Props){
       {open && <div className="reaction-options" role="group" aria-label="Reacciones">
         {choices.map((emoji,i)=><button type="button" key={i} aria-label={labels[i]} onClick={()=>send(i)}>{emoji}</button>)}
       </div>}
-      <button type="button" className="reaction-toggle" ref={toggle} aria-expanded={open}
+      <button type="button" className="btn reaction-toggle" ref={toggle} aria-expanded={open}
         aria-label={open?'Cerrar reacciones':'Enviar reacción'} onClick={()=>setOpen(v=>!v)}>
-        {open?<X/>:<Smile/>}
+        {open?<X size={22}/>:<Smile size={22}/>}
       </button>
     </div>
   </div>,document.body);
