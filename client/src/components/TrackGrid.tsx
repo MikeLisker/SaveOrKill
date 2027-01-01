@@ -25,7 +25,7 @@ export function TrackText({text}:{text:string}){
 }
 
 export function TrackGrid({count,children}:{count:number;children:React.ReactNode}){
-  return <div className="songs-wrap">
-    <div className={'songs-voting-grid songs-grid-count-'+count}>{children}</div>
+  return <div className="songs-wrap" style={{'--tracks':count} as React.CSSProperties}>
+    <div className={'songs-voting-grid songs-grid-count-'+count+(count>=4?' track-row':'')}>{children}</div>
   </div>;
 }

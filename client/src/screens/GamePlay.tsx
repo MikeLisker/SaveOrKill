@@ -1,29 +1,26 @@
+import RoundLabel from '../components/RoundLabel';
 import {TrackGrid,TrackText} from '../components/TrackGrid';
 import HostWait from '../components/HostWait';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { socket } from '../socket';
 import SpotifyButton from '../components/SpotifyButton';
-import { Music, Play, Pause } from 'lucide-react';
+import './PreviewIntro.css';
+import { Play, Pause } from 'lucide-react';
 import { registerAudioElement } from '../background/audioSource';
-import { setVisualMode } from '../background/visualState';
+import PreviewBars from '../components/PreviewBars';
 import { CLIP_MS, playClip, playSequence, primeAudio, type Playback } from '../previewAudio';
 import type { Round, GameMode, Song, Vote } from '../types';
 
 // Duración del contador de votación (antes 10s, ahora 15s a petición).
 const VOTING_SECONDS = 15;
 const playingLabel = 'Reproduciendo';
-const waveHeights = [55,86,68,100,55,76,96,63,48,65,74,43,53,30,20];
 
 function VoteClock({seconds, mode}: {seconds:number; mode:GameMode}) {
-  const bars = waveHeights.map((height, index) => (
-    <i key={index} style={{height: height + '%'}}
-      data-lit={index * VOTING_SECONDS < seconds * waveHeights.length} />
-  ));
   return (
     <div className="vote-clock" data-mode={mode} role="timer" aria-label={seconds === 1 ? '1 segundo' : seconds + ' segundos'}>
-      <span aria-hidden="true">{bars}</span>
+      <PreviewBars progress={seconds / VOTING_SECONDS} />
       <b key={seconds}>{seconds}</b>
-      <span aria-hidden="true">{bars}</span>
+      <PreviewBars progress={seconds / VOTING_SECONDS} />
     </div>
   );
 }
@@ -44,6 +41,7 @@ interface GamePlayProps {
 
 const voteTint=({1:0.14,2:0.24,3:0.35} as Record<string,number>)[new URLSearchParams(location.search).get('tono')??'3']??0.35;
 
+
 export default function GamePlay({ round, totalRounds, period, roomId, isHost, gameMode, selectionType, votes, onTimerEnd, clock, audioRef }: GamePlayProps) {
   const [selectedSong, setSelectedSong] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
@@ -63,6 +61,7 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
   for (const vote of votes) voteCounts[vote.songId] = (voteCounts[vote.songId] ?? 0) + 1;
   const myVote = selectedSong ?? votes.find(v => v.playerId === socket.id)?.songId;
   const showingPreview = !previewsPlayed;
+  const roundPeriod = selectionType === 'year' && round.yearLabel ? 'Año ' + round.yearLabel : period;
   const timer = clock.voting == null ? VOTING_SECONDS :
     Math.max(0, VOTING_SECONDS - Math.floor(Math.max(0, now - clock.voting) / 1000));
   const song = round.songs[currentPreviewIndex];
@@ -74,13 +73,11 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
 
   useEffect(() => {
     registerAudioElement(audioRef.current);
-    setVisualMode(gameMode === 'eliminate' ? 'eliminate' : 'save');
     return () => {
       stop();
       registerAudioElement(null);
-      setVisualMode('idle');
     };
-  }, [audioRef, gameMode, stop]);
+  }, [audioRef, stop]);
 
   const tracks = useRef(round.songs);
   useEffect(() => {
@@ -141,33 +138,35 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
 
   return (
     <>
-      {(!showingPreview || !song) && <h2 className="round-number">
-        {selectionType === 'year' && (round.yearLabel || period)
-          ? (round.yearLabel ? 'Año ' + round.yearLabel : period)
-          : <>Ronda {round.roundNumber}/{totalRounds}{period && <small>{period}</small>}</>}
-      </h2>}
+      {started && (!showingPreview || !song) && <RoundLabel round={round} total={totalRounds} period={roundPeriod} />}
       {previewsPlayed && !votingStarted && (
-        <h2 className="repeat-title">Repite la canción que te perdiste</h2>
+        <p className="voting-hint repeat-title" data-mode={gameMode}>Repite la canción que te perdiste</p>
       )}
 
-      {currentPreviewIndex === -1 && (
-        <div style={{ textAlign: 'center', padding: 'clamp(0.6rem, 2vw, 1.5rem)' }}>
-          <p style={{ fontSize: 'clamp(1.1rem, 2.6vh + 0.5vw, 1.8rem)', marginBottom: 'clamp(1rem, 1.5vw, 1.5rem)' }}>
-            Escucharás <strong>{round.songs.length} canciones</strong> con previews de 10 segundos cada una
+      {!started && (
+        <section className="preview-intro" data-mode={gameMode}>
+          <RoundLabel round={round} total={totalRounds} period={roundPeriod} />
+          <div className="preview-wave" aria-hidden="true">
+            <PreviewBars />
+            <span>{VOTING_SECONDS}<small>s</small></span>
+            <PreviewBars />
+          </div>
+          <p>
+            Escucharás <strong>{round.songs.length} canciones</strong>, {CLIP_MS / 1000} segundos de cada una.<br />{' '}
+            Tendrás <strong>{VOTING_SECONDS} segundos para votar</strong> y elegir cuál {gameMode === 'eliminate' ? 'eliminar' : 'salvar'}.
           </p>
           {isHost ? (
             <button
               type="button"
-              className="btn btn--white btn--lg"
+              className="btn btn--white round-action"
               onClick={() => { primeAudio(audioRef.current); socket.emit('start-previews', { roomId }); }}
-              style={{ margin: '0 auto' }}
             >
-              <Music size={20} /> Comenzar Previews
+              Comenzar previews
             </button>
           ) : (
             <HostWait action="inicie las previews" />
           )}
-        </div>
+        </section>
       )}
 
       {showingPreview && currentPreviewIndex >= 0 && currentPreviewIndex < round.songs.length && (
@@ -176,7 +175,7 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
         }>
           <div role="status" className="clip-status">
             {status === 'blocked' || status === 'failed' ? (
-              <button type="button" className="btn btn--white" onClick={() => sequence.current?.resume()}>
+              <button type="button" className="btn btn--white round-action" onClick={() => sequence.current?.resume()}>
                 <Play size={18} /> {status === 'blocked' ? 'Activar sonido' : 'Reintentar audio'}
               </button>
             ) : status === 'loading' ? <span className="audio-loading">Cargando audio…</span> : (
@@ -190,15 +189,15 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
               </span>
             )}
           </div>
-          <div className="clip-stat clip-round">
-            {selectionType === 'year' && (round.yearLabel || period) ? (
-              <>Año<strong>{round.yearLabel || period?.replace(/^Año /, '')}</strong></>
-            ) : (
-              <>Ronda<strong>{round.roundNumber}<small> / {totalRounds}</small></strong>{period && <em>{period}</em>}</>
-            )}
-          </div>
+          <RoundLabel round={round} total={totalRounds} period={roundPeriod} preview />
           <div className="clip-stat clip-count">
             Canción<strong>{currentPreviewIndex + 1}<small> / {round.songs.length}</small></strong>
+          </div>
+          <div className="clip-steps" role="progressbar" aria-label="Canción"
+            aria-valuemin={1} aria-valuenow={currentPreviewIndex + 1} aria-valuemax={round.songs.length}
+            aria-valuetext={`Canción ${currentPreviewIndex + 1} de ${round.songs.length}`}>
+            <div className="clip-bars">{round.songs.map((track,i) => <i key={track.id} data-lit={i <= currentPreviewIndex}/>)}</div>
+            <span>Canción {currentPreviewIndex + 1} / {round.songs.length}</span>
           </div>
           {/* Conserva la portada anterior durante el fundido y prepara solo la siguiente. */}
           <div className="live-cover">
@@ -357,7 +356,7 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
               {isHost ? (
                 <button
                   type="button"
-                  className="btn btn--white btn--lg start-vote"
+                  className="btn btn--white btn--lg start-vote round-action"
                   onClick={handleStartVoting}
 
                 >

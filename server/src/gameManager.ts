@@ -172,7 +172,7 @@ export function markPlayerDisconnected(roomId: string, playerId: string): Room |
   }
 }
 
-export function findAndMarkPlayerDisconnected(playerId: string): { roomId: string; room: Room; playerName: string } | null {
+export function findAndMarkPlayerDisconnected(playerId: string): { roomId: string; room: Room; playerName: string; reserveHost?: boolean } | null {
   for (const [roomId, room] of rooms.entries()) {
     const player = room.players.find((p: Player) => p.id === playerId);
     if (player) {
@@ -185,7 +185,8 @@ export function findAndMarkPlayerDisconnected(playerId: string): { roomId: strin
           return { roomId, room: updatedRoom, playerName };
         }
       } else {
-        // Remover si no hay partida
+        // Una suspensión móvil no equivale a salir voluntariamente.
+        if (player.isHost) return { roomId, room, playerName, reserveHost:true };
         removePlayer(roomId, playerId);
         const updatedRoom = getRoom(roomId);
         return { roomId, room: updatedRoom || room, playerName };

@@ -111,3 +111,25 @@ test('Una sala con varios participantes conserva el resumen colectivo aunque vot
   assert.equal(gameStats(room).fastest,undefined);
   assert.equal(finishHighlight(room).name,'a');
 });
+
+test('Solo uses only earlier accepted votes for the comparison', () => {
+  const room={players:[{id:0,name:'Mely',avatar:3}],currentRound:round('a')};
+  recordTime(room,0,1800);
+  assert.deepEqual(room.currentRound.votes[0].soloTime,{ms:1800});
+  recordTime(room,0,4000);
+  room.currentRound=round('b');
+  recordTime(room,0,1300);
+  assert.deepEqual(room.currentRound.votes[0].soloTime,{ms:1300,previousMs:1800});
+  room.currentRound=round('c');
+  recordTime(room,0,1550);
+  assert.deepEqual(room.currentRound.votes[0].soloTime,{ms:1550,previousMs:1550});
+  resetHighlight(room);
+  room.currentRound=round('a');
+  recordTime(room,0,750);
+  assert.deepEqual(room.currentRound.votes[0].soloTime,{ms:750});
+});
+test('A single vote in multiplayer does not expose solo timing', () => {
+  const room={players:[{id:0},{id:1}],currentRound:round('b')};
+  recordTime(room,0,700);
+  assert.equal(room.currentRound.votes[0].soloTime,undefined);
+});

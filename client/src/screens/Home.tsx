@@ -11,7 +11,7 @@ export default function Home({ onAction }: HomeProps) {
   return (
     <div className="screen-container">
       <div className="icon-hero">
-        <img src="/Logo/Logo.svg" alt="Save or Eliminate" style={{ width: 'clamp(150px, 34vh + 8vw, 620px)', height: 'auto' }} />
+        <img src="/Logo/Logo Save or Kill.svg" alt="Save or Kill" style={{ width: 'clamp(150px, 34vh + 8vw, 620px)', height: 'auto' }} />
       </div>
       
       

@@ -118,7 +118,7 @@ export async function planGame(room:Room,config:GameConfig,progress?:(done:numbe
   const step=type==='year'?1:10;
   if(range && (!Number.isInteger(range.start)||!Number.isInteger(range.end)||range.start<1960||range.end>2025||
       range.end<range.start||range.start%step||range.end%step))return false;
-  const limit=n>=5?10:n>=3?15:20;
+  const limit=mode==='year'?2025-1960+1:n>=5?10:n>=3?15:20;
   const wanted=range?(range.end-range.start)/step+1:config.totalRounds??limit;
   if(!Number.isInteger(wanted)||wanted<1||wanted>limit)return false;
   const values=vs?[duel!.option1,duel!.option2]:[range?String(range.start):config.artist && type==='artist'?config.artist:config.genre??''];

@@ -35,9 +35,13 @@ export function recordTime(room: Room, id: string, elapsed: number) {
   if (seen.has(voter)) return;
   seen.add(voter);
   voted.set(round,seen);
+  const choice = round.votes.find(v => v.playerId === id);
+  if (choice && room.players.length === 1 && !room.disconnectedPlayers?.size) {
+    choice.soloTime = { ms: elapsed,
+      ...(voter.rounds ? { previousMs: Math.round(voter.elapsed / voter.rounds) } : {}) };
+  }
   if (elapsed < voter.best) {
     // El tiempo corresponde al primer voto aceptado, incluso si cambia después.
-    const choice = round.votes.find(v => v.playerId === id);
     const song = round.songs.find(s => s.id === choice?.songId);
     voter.fastest = song && { name: song.name, artist: song.artist, albumArt: song.albumArt };
     voter.best = elapsed;

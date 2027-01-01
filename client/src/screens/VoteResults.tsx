@@ -1,11 +1,28 @@
+import RoundLabel from '../components/RoundLabel';
 import {TrackGrid,TrackText} from '../components/TrackGrid';
 import HostWait from '../components/HostWait';
 import './VoteResults.css';
 import {ArrowRight,Check,X} from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import SpotifyButton from '../components/SpotifyButton';
 import type { Round, Player, Vote, GameMode } from '../types';
+
+const seconds = (ms:number) => (ms / 1000).toFixed(2).replace('.', ',') + ' s';
+
+function SoloTime({time, count}: {time:NonNullable<Vote['soloTime']>; count:number}) {
+  const {ms,previousMs} = time;
+  const delta = previousMs === undefined ? null : Math.round(ms/10) - Math.round(previousMs/10);
+  return <div className="rr-solo-time">
+    <div>Tu tiempo<b>{seconds(ms)}</b></div>
+    <div>{previousMs === undefined ? 'Canciones' : 'Media anterior'}
+      <b>{previousMs === undefined ? count : seconds(previousMs)}</b>
+    </div>
+    <span>{delta === null ? 'Primera elección de la partida' :
+      delta === 0 ? 'Igualaste tu media' :
+      `Elegiste ${seconds(Math.abs(delta)*10)} más ${delta < 0 ? 'rápido' : 'lento'}`}</span>
+  </div>;
+}
 
 interface VoteResultsProps {
   mode: GameMode;
@@ -28,6 +45,25 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
   },[advancing]);
   const [revealing,setRevealing]=useState(votes.length>0);
   const stage=useRef<HTMLElement>(null);
+  const [regrouped,setRegrouped]=useState(false);
+  const initialRects=useRef(new Map<HTMLElement,DOMRect>());
+  useLayoutEffect(()=>{
+    if (!regrouped) return;
+    const positions=Array.from(initialRects.current, ([element,from]) =>
+      ({element,from,to:element.getBoundingClientRect()}));
+    initialRects.current.clear();
+    const animations=positions.map(({element,from,to})=>{
+      if (!to.width || !to.height) return;
+      const x=from.left+from.width/2-to.left-to.width/2;
+      const y=from.top+from.height/2-to.top-to.height/2;
+      const scale=from.height/to.height;
+      return element.animate?.([
+        {transform:`translate(${x}px,${y}px) scale(${scale})`},
+        {transform:'none'}
+      ],{duration:520,easing:'cubic-bezier(.22,.8,.25,1)'});
+    });
+    return ()=>animations.forEach(animation=>animation?.cancel());
+  },[regrouped]);
   useEffect(()=>{
     const panel=stage.current;
     if(!revealing || !panel) return;
@@ -36,26 +72,15 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
     const eliminated=panel.querySelectorAll<HTMLElement>('[data-saved="false"]');
     const regroup=survivors.length>0 && eliminated.length>0;
 
-    // Medir antes y después de retirar las eliminadas. Flex centra las filas
-    // restantes, incluso si cambia el número de columnas en vertical.
     const center=window.setTimeout(()=>{
       if(!regroup) return;
-      const moving=[panel.querySelector('h1')!, ...survivors];
-      const start=moving.map(el=>el.getBoundingClientRect());
-      const grid=panel.querySelector<HTMLElement>('.songs-voting-grid')!;
-      grid.style.setProperty('--slot-width',survivors[0].getBoundingClientRect().width+'px');
-      panel.classList.add('regrouped');
-      if(reduced) return;
-      const end=moving.map(el=>el.getBoundingClientRect());
-      moving.forEach((el,i)=>{
-        const dx=start[i].left-end[i].left;
-        const dy=start[i].top-end[i].top;
-        const scale=start[i].width/end[i].width;
-        el.animate?.([
-          {transformOrigin:'top left',transform:'translate('+dx+'px,'+dy+'px) scale('+scale+')'},
-          {transformOrigin:'top left',transform:'none'}
-        ],{duration:490,easing:'cubic-bezier(.22,.8,.25,1)'});
-      });
+      if(!reduced){
+        // Medir portada y textos por separado antes de cambiar la cuadrícula.
+        for(const element of panel.querySelectorAll<HTMLElement>(
+          '.round-label, [data-saved="true"] :is(.reveal-art,h3,b)'
+        )) initialRects.current.set(element,element.getBoundingClientRect());
+      }
+      setRegrouped(true);
     },1600);
     const finish=window.setTimeout(()=>setRevealing(false),regroup?3300:2450);
     return ()=>{
@@ -96,15 +121,17 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
 
   if(revealing && maxVotes>0) {
     const tied=Array.from(counts.values()).filter(n=>n===maxVotes).length>1;
-    return <section ref={stage} className="round-reveal" data-all-out={!round.songs.some(song=>saved(counts.get(song.id)??0))} role="status">
-      <h1>{round.yearLabel ? 'Año '+round.yearLabel : 'Ronda '+round.roundNumber}{tied && ' · Empate'}</h1>
-      <TrackGrid count={round.songs.length}>
-        {round.songs.map(song=>{
+    const visible=regrouped ? round.songs.filter(song=>saved(counts.get(song.id)??0)) : round.songs;
+    return <section ref={stage} className={regrouped?'round-reveal regrouped':'round-reveal'} data-all-out={!round.songs.some(song=>saved(counts.get(song.id)??0))} role="status">
+      <RoundLabel round={round} total={totalRounds} period={round.yearLabel ? 'Año ' + round.yearLabel : undefined} tied={tied} />
+      <TrackGrid count={visible.length}>
+        {visible.map(song=>{
           const keep=saved(counts.get(song.id)??0);
           const Icon=keep?Check:X;
           return <div className="song-slot reveal-song" key={song.id} data-saved={keep}>
             <div className="song-card"><div className="song-art reveal-art"><img src={song.albumArt} alt=""/><Icon strokeWidth={3}/></div>
             <h3><TrackText text={song.name}/></h3>
+             {visible.length===1 && <p className="saved-artist"><TrackText text={song.artist}/></p>}
             <b>{keep?'Salvada':'Eliminada'}</b></div>
           </div>;
         })}
@@ -114,38 +141,35 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
 
 
   const tied = songsWithVotes.length > 1 && songsWithVotes[1].voters.length === maxVotes;
+  const solo = players.length === 1 && votes.length === 1 && !!votes[0].soloTime;
   const hasNext = round.roundNumber < totalRounds;
   return (
-    <section className="round-report">
-      <header>
-        <div className="rr-kicker" style={{color: mode === 'save' ? 'var(--color-save)' : 'var(--color-eliminate)'}}>
-          {mode === 'save' ? 'Salvar' : 'Eliminar'} · {round.yearLabel ? 'Año ' + round.yearLabel : 'Ronda ' + round.roundNumber + ' / ' + totalRounds}
-        </div>
-        <h1>{tied ? 'Empate' : 'Resultados de la ronda'}</h1>
-      </header>
+    <section className="round-report" data-solo={solo}>
+      <RoundLabel round={round} total={totalRounds} period={round.yearLabel ? 'Año ' + round.yearLabel : undefined} results tied={tied} />
       {songsWithVotes.length ? (
-        <div className="rr-board" data-single={songsWithVotes.length === 1} data-tie={tied}>
+        <div className="rr-board" data-count={songsWithVotes.length} data-single={songsWithVotes.length === 1} data-tie={tied}>
           {songsWithVotes.map(({song,voters},index) => {
             const count = voters.length;
             return (
               <article key={song.id} className={'rr-card' + (!index && !tied ? ' rr-feature' : '')}
-                style={!index && !tied ? {gridRow: `1 / span ${Math.max(1,songsWithVotes.length-1)}`} : undefined} data-saved={saved(count)} data-lead={count === maxVotes}>
+                data-saved={saved(count)} data-lead={count === maxVotes}>
                 <div className="rr-art">
                   <img src={song.albumArt} alt="" />
                   <SpotifyButton name={song.name} artist={song.artist} isrc={song.isrc} variant="icon" className="song-corner-spotify" />
                 </div>
                 <div className="rr-info">
-                  <strong>{saved(count) ? 'Salvada' : 'Eliminada'}</strong>
                   <div className="rr-name"><TrackText text={song.name}/></div>
                   <TrackText text={song.artist}/>
+                  <strong>{saved(count) ? 'Salvada' : 'Eliminada'}</strong>
                   <div className="rr-people">
                     {voters.map(voter => (
-                      <span key={voter.playerId}><img src={`/Avatares/${voter.avatar}.png`} alt="" />{voter.name}</span>
+                      <span key={voter.playerId}><img src={`/Avatares/${voter.avatar}.png`} alt="" /><bdi className="rr-voter-name">{voter.name}</bdi></span>
                     ))}
                   </div>
                   <div className="rr-track"><div ref={el=>{barRefs.current[song.id]=el;}} /></div>
                 </div>
-                <div className="rr-count"><b>{count}</b><span>{count===1?'voto':'votos'} · {Math.round(count*100/votes.length)}%</span></div>
+                {solo && votes[0].soloTime ? <SoloTime time={votes[0].soloTime} count={round.songs.length}/> :
+                <div className="rr-count"><b>{count}</b><span>{count===1?'voto':'votos'} · {Math.round(count*100/votes.length)}%</span></div>}
               </article>
             );
           })}
@@ -153,10 +177,10 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
       ) : <p>Nadie votó en esta ronda</p>}
       {isHost ? (
         <div className="rr-actions">
-          {hasNext && <button type="button" className="btn btn--primary" disabled={advancing} onClick={()=>{setAdvancing(true);onNextRound()}}>
+          {hasNext && <button type="button" className="btn btn--white round-action" disabled={advancing} onClick={()=>{setAdvancing(true);onNextRound()}}>
             {advancing?'Entrando…':'Siguiente ronda'}<ArrowRight size={19} aria-hidden="true"/>
           </button>}
-          {onEndGame && <button type="button" className={'btn '+(hasNext?'rr-end':'btn--primary')} disabled={advancing} onClick={onEndGame}>
+          {onEndGame && <button type="button" className="btn rr-end" disabled={advancing} onClick={onEndGame}>
             Acabar partida
           </button>}
         </div>

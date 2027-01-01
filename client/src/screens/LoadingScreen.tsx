@@ -1,11 +1,14 @@
 import { useState, useEffect } from 'react';
-import { Loader } from 'lucide-react';
 
+
+import type {GameMode} from '../types';
 interface LoadingScreenProps {
+  mode?: GameMode;
   progress?: { loaded: number; total: number } | null;
 }
 
-export default function LoadingScreen({ progress }: LoadingScreenProps) {
+export default function LoadingScreen({ progress, mode }: LoadingScreenProps) {
+  const accent = mode === 'eliminate' ? 'var(--color-eliminate)' : 'var(--color-save)';
   const [fakeProgress, setFakeProgress] = useState(0);
   const realProgressReceived = !!progress && progress.loaded > 0;
 
@@ -29,16 +32,12 @@ export default function LoadingScreen({ progress }: LoadingScreenProps) {
 
   return (
     <div className="screen-container">
-      <div className="card" style={{ alignItems: 'center', textAlign: 'center', padding: '3rem 2rem' }}>
-        <div style={{ position: 'relative', marginBottom: '2rem' }}>
-          <Loader 
-            size={125} 
-            color="var(--color-principal)" 
-            style={{ animation: 'spin 1.5s linear infinite' }} 
-          />
-          <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }}>
-            <img src="/Logo/Logo-2.svg" alt="Logo" style={{ width: '45px', height: '45px' }} />
-          </div>
+      <div className="card loading-card" style={{ alignItems: 'center', textAlign: 'center' }}>
+        <div className="loading-orbit" style={{color:accent}} aria-hidden="true">
+          <img src="/Logo/Logo-2.svg" alt="" />
+          {Array.from({length:10},(_,i)=>(
+            <i key={i} style={{transform:'rotate('+i*36+'deg)',animationDelay:(i-10)*42+'ms'}} />
+          ))}
         </div>
 
         <h2 style={{ marginBottom: '1rem' }}>PREPARANDO PARTIDA</h2>
@@ -54,10 +53,10 @@ export default function LoadingScreen({ progress }: LoadingScreenProps) {
             <div style={{ 
               width: `${percentage}%`, 
               height: '100%', 
-              background: 'var(--color-principal)',
+              background: accent,
               borderRadius: '4px',
               transition: 'width 0.3s ease-out',
-              boxShadow: '0 0 10px var(--color-principal)'
+              boxShadow: '0 0 10px '+accent
             }}></div>
           </div>
           <div style={{ display: 'flex', justifyContent: 'center', marginTop: '0.5rem', fontSize: '0.8rem', opacity: 0.7 }}>
@@ -74,7 +73,6 @@ export default function LoadingScreen({ progress }: LoadingScreenProps) {
       </div>
 
       <style>{`
-        @keyframes spin { 100% { transform: rotate(360deg); } }
         @keyframes pulse { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
       `}</style>
     </div>

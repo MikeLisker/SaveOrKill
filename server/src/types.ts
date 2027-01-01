@@ -52,6 +52,7 @@ export interface GameConfig {
 }
 
 export interface Vote {
+  soloTime?: { ms: number; previousMs?: number };
   name?: string;
   avatar?: number;
   playerId: string;

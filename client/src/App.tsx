@@ -2,18 +2,16 @@ import Reactions from './components/Reactions';
 import {rememberSelection,recentSelections} from './recentSelections';
 import './catalogNotice.css';
 import { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react';
-import { socket, SERVER_URL } from './socket';
+import ServerWait from './screens/ServerWait';
+import { socket } from './socket';
 import type { Room, GameConfig, Round, Vote } from './types';
 const AudioReactiveBackground = lazy(() => import('./background/AudioReactiveBackground'));
 import Header, { RoundHeading } from './components/Header';
 import Home from './screens/Home';
 import EnterName from './screens/EnterName';
 import Lobby from './screens/Lobby';
-import GameModeSelect from './screens/GameModeSelect';
-import MusicSetupSelect from './screens/MusicSetupSelect';
-import GenreSelect from './screens/GenreSelect';
-import ArtistSelect from './screens/ArtistSelect';
-import VersusSelect from './screens/VersusSelect';
+import Configure from './screens/Configure';
+import {setVisualMode} from './background/visualState';
 import GamePlay from './screens/GamePlay';
 import { primeAudio } from './previewAudio';
 import VoteResults from './screens/VoteResults';
@@ -27,10 +25,6 @@ type Screen =
   | 'enter-name'
   | 'lobby'
   | 'game-mode-select'
-  | 'music-setup-select'
-  | 'genre-select'
-  | 'artist-select'
-  | 'versus-select'
   | 'loading'
   | 'gameplay'
   | 'vote-results'
@@ -42,6 +36,8 @@ interface RoundClock {
   previewElapsed: number | null;
   votingElapsed: number | null;
 }
+// El historial pertenece a esta entrada de la pestaña. La clave nunca viaja en el enlace.
+const initialLobby = window.history.state?.sokLobby;
 const seatKeys = new Map<string,string>();
 function seatKey(roomId: string) {
   try { return seatKeys.get(roomId) ?? sessionStorage.getItem('seat-' + roomId) ?? undefined; }
@@ -61,6 +57,8 @@ function App() {
   const [pendingRoomId, setPendingRoomId] = useState<string | null>(null);
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [gameConfig, setGameConfig] = useState<Partial<GameConfig>>({});
+  const [setupStep,setSetupStep]=useState(0);
+  const [setupMode,setSetupMode]=useState<GameConfig['mode']>('save');
   const [currentRound, setCurrentRound] = useState<Round | null>(null);
   const [totalRounds, setTotalRounds] = useState(0);
   const requestedRoom = useRef<string | null>(null);
@@ -106,6 +104,14 @@ function App() {
     if (me) membership.current = {roomId:state.id, playerId:me.id, playerName:me.name, playerAvatar:me.avatar};
   };
 
+  useEffect(() => {
+    if (!room || !membership.current) return;
+    const me = room.players.find(p => p.id === membership.current?.playerId);
+    const lobby = currentScreen === 'lobby' && me?.isHost
+      ? {...membership.current,playerAvatar:me.avatar} : null;
+    window.history.replaceState({...window.history.state,sokLobby:lobby}, '');
+  },[room,currentScreen]);
+
   const waitingForRoomRef = useRef<number | null>(null);
 
   /**
@@ -145,6 +151,7 @@ function App() {
   }, []);
 
   const goBack = () => {
+    if(currentScreen==='game-mode-select' && setupStep>0){setSetupStep(setupStep-1);return}
     if (screenHistory.length > 1) {
       const newHistory = screenHistory.slice(0, -1);
       setScreenHistory(newHistory);
@@ -154,6 +161,7 @@ function App() {
 
   // Manejar salida del lobby
   const handleLobbyBack = () => {
+    window.history.replaceState({...window.history.state,sokLobby:null}, '');
     if (room) {
       socket.emit('leave-room', { roomId: room.id });
       setRoom(null);
@@ -269,6 +277,7 @@ function App() {
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('connect_error', onConnectError);
+    setIsConnected(socket.connected);
 
     return () => {
       socket.off('connect', onConnect);
@@ -288,10 +297,7 @@ function App() {
   const startRoomWait = () => {
     clearRoomWait();
     waitingForRoomRef.current = window.setTimeout(() => {
-      setErrorMessage(
-        `El servidor no responde (${SERVER_URL}). Comprueba que esté encendido y que ` +
-          `la web esté publicada junto al servidor, no como sitio estático.`
-      );
+      if (socket.connected) setErrorMessage('El servidor tardó demasiado en responder. Inténtalo de nuevo.');
     }, 10000);
   };
 
@@ -399,6 +405,16 @@ function App() {
       if (document.hidden) return;
       syncTimer = window.setTimeout(() => {
         const id = membership.current?.roomId;
+        if (id && screenRef.current === 'lobby') {
+          if (!socket.connected) { socket.connect(); return; }
+          const previous = socket.id;
+          socket.timeout(5000).emit('lobby-ping', (error:Error|null) => {
+            if (error && !document.hidden && socket.connected && socket.id === previous &&
+                screenRef.current === 'lobby' && membership.current?.roomId === id) {
+              socket.disconnect().connect();
+            }
+          });
+        }
         if (id && socket.connected && ['gameplay','vote-results','waiting-for-round','loading'].includes(screenRef.current)) {
           socket.emit('sync-round', {roomId:id});
         }
@@ -415,7 +431,8 @@ function App() {
       setCatalogNotice(message);
       noticeTimer=window.setTimeout(()=>setCatalogNotice(''),4500);
     });
-    socket.on('game-loading', ({ loadedYears, totalYears }: { loadedYears: number; totalYears: number }) => {
+    socket.on('game-loading', ({ loadedYears, totalYears, mode }: { mode?:GameConfig['mode']; loadedYears: number; totalYears: number }) => {
+      if(mode)setGameConfig(prev=>prev.mode===mode?prev:{...prev,mode});
       setLoadingProgress({ loaded: loadedYears, total: totalYears });
       setCurrentScreen('loading');
     });
@@ -496,6 +513,7 @@ function App() {
       clearRoomWait();
       if (membership.current && membership.current.playerId !== socket.id) {
         membership.current = null;
+        window.history.replaceState({...window.history.state,sokLobby:null}, '');
         setRoom(null);
         setCurrentScreen('home');
         setScreenHistory(['home']);
@@ -542,6 +560,13 @@ function App() {
 
   // Detectar parámetro ?room= en URL
   useEffect(() => {
+    if (initialLobby && seatKey(initialLobby.roomId)) {
+      if (!membership.current) {
+        membership.current = initialLobby;
+        if (socket.connected) socket.emit('reconnect-room', {...initialLobby,key:seatKey(initialLobby.roomId)});
+      }
+      return;
+    }
     const params = new URLSearchParams(window.location.search);
     const roomIdFromUrl = params.get('room');
     if (roomIdFromUrl && roomIdFromUrl.length === 6) {
@@ -574,10 +599,8 @@ function App() {
           isReconnect={isReconnecting}
           onSubmit={(name, avatar) => {
             if (!socket.connected) {
-              setErrorMessage(
-                `No hay conexión con el servidor (${SERVER_URL}). ` +
-                  `Comprueba tu red o que el servidor esté funcionando.`
-              );
+              setIsConnected(false);
+              socket.connect();
               return;
             }
 
@@ -597,87 +620,19 @@ function App() {
           myId={myId}
           room={room!}
           isHost={isHost}
-          onStartGame={() => navigateTo('game-mode-select')}
+          onStartGame={() => {setSetupStep(0);setSetupMode('save');navigateTo('game-mode-select')}}
         />;
 
       case 'game-mode-select':
-        return <GameModeSelect
-          onSelect={(mode) => {
-            setGameConfig({ ...gameConfig, mode });
-            navigateTo('music-setup-select');
-          }}
-        />;
-
-      case 'music-setup-select':
-        return <MusicSetupSelect mode={gameConfig.mode!}
-          onSelectType={(type, songsPerRound, totalRounds, yearRange, decadeRange) => {
-            const config = { 
-              ...gameConfig, 
-              selectionType: type,
-              songsPerRound: songsPerRound || gameConfig.songsPerRound || 3,
-              totalRounds: totalRounds || gameConfig.totalRounds || 10
-            } as GameConfig;
-            
-            if (type === 'genre') {
-              setGameConfig(config);
-              navigateTo('genre-select');
-            } else if (type === 'artist') {
-              setGameConfig(config);
-              navigateTo('artist-select');
-            } else if (type === 'year') {
-              const finalConfig = { 
-                ...config, 
-                yearRange,
-                totalRounds: undefined // Dejar que calculateTotalRounds haga el cálculo
-              } as GameConfig;
-              setGameConfig(finalConfig);
-              navigateTo('loading');
-              socket.emit('start-game', { roomId: room!.id, config: finalConfig, recent: recentSelections(finalConfig) });
-            } else if (type === 'decade') {
-              const finalConfig = { 
-                ...config, 
-                decadeRange,
-                totalRounds: undefined // Dejar que calculateTotalRounds haga el cálculo
-              } as GameConfig;
-              setGameConfig(finalConfig);
-              navigateTo('loading');
-              socket.emit('start-game', { roomId: room!.id, config: finalConfig, recent: recentSelections(finalConfig) });
-            } else if (type === 'versus') {
-              setGameConfig(config);
-              navigateTo('versus-select');
-            }
-          }}
-        />;
-
-      case 'genre-select':
-        return <GenreSelect
-          onSelect={(genre) => {
-            const config = { ...gameConfig, genre } as GameConfig;
+        return <Configure step={setupStep} setStep={setSetupStep} mode={setupMode} setMode={setSetupMode}
+          start={config=>{
+            setGameConfig(config);
+            setLoadingProgress(null);
             navigateTo('loading');
-            socket.emit('start-game', { roomId: room!.id, config, recent: recentSelections(config) });
-          }}
-        />;
-
-      case 'artist-select':
-        return <ArtistSelect
-          onSelect={(artist) => {
-            const config = { ...gameConfig, artist } as GameConfig;
-            navigateTo('loading');
-            socket.emit('start-game', { roomId: room!.id, config, recent: recentSelections(config) });
-          }}
-        />;
-
+            socket.emit('start-game',{roomId:room!.id,config,recent:recentSelections(config)});
+          }}/>;
       case 'loading':
-        return <LoadingScreen progress={loadingProgress} />;
-
-      case 'versus-select':
-        return <VersusSelect
-          onSelect={(versusConfig) => {
-            const config = { ...gameConfig, versusConfig } as GameConfig;
-            navigateTo('loading');
-            socket.emit('start-game', { roomId: room!.id, config, recent: recentSelections(config) });
-          }}
-        />;
+        return <LoadingScreen mode={gameConfig.mode} progress={loadingProgress} />;
 
       case 'gameplay':
         return <GamePlay key={currentRound!.roundNumber}
@@ -733,15 +688,25 @@ function App() {
   };
 
   const headerBack = getHeaderBack();
+  const loading=currentScreen==='loading'||finishing;
+  const tinted=isConnected && (loading||currentScreen==='gameplay'||currentScreen==='vote-results');
+  useEffect(()=>{
+    if(!tinted||!gameConfig.mode)return;
+    setVisualMode(gameConfig.mode);
+    return ()=>setVisualMode('idle');
+  },[tinted,gameConfig.mode]);
 
   return (
     <>
       <Suspense fallback={null}><AudioReactiveBackground /></Suspense>
       <audio ref={audioRef} hidden preload="auto" />
+      {!isConnected && <ServerWait />}
       <Header onBack={headerBack} showBackButton={!!headerBack}>
-        {currentScreen === 'gameplay' && !finishing && currentRound && (
-          <RoundHeading mode={gameConfig.mode!} />
-        )}
+        {currentScreen==='game-mode-select' && (setupStep===0
+          ? <h1 className="round-heading"><span className="brand-rule"><img src="/Logo/Logo Save or Kill.svg" alt="Save or Kill" /></span></h1>
+          : <RoundHeading mode={setupMode}/>)}
+        {tinted && gameConfig.mode &&
+          <RoundHeading mode={gameConfig.mode}/>}
       </Header>
       {room && catalogNotice && <div className="catalog-notice" role="status">{catalogNotice}</div>}
       {room && <RoomCode key={room.id} code={room.id} mode={gameConfig.mode}/>}
@@ -749,14 +714,6 @@ function App() {
         ['gameplay','vote-results','game-finished'].includes(currentScreen) &&
         <Reactions players={room.players} roomId={room.id} roundNumber={currentRound.roundNumber} screen={currentScreen}/>}
       <div className="container" data-screen={finishing?'loading':currentScreen} data-finishing={finishing} data-intro={!finishing && currentScreen==='gameplay' && clock.preview===null} key={finishing?'loading':currentScreen}>
-        {/* Aviso permanente si no hay servidor: antes esto fallaba en silencio */}
-        {!isConnected && (
-          <div className="connection-banner" role="status">
-            <span className="connection-banner__dot" aria-hidden="true" />
-            Sin conexión con el servidor — reintentando…
-          </div>
-        )}
-
         {updateAvailable && isConnected && ['home','enter-name','lobby','game-finished'].includes(currentScreen) && (
           <button type="button" className="btn btn--primary" onClick={() => {
             const url = new URL(location.href);
@@ -765,7 +722,7 @@ function App() {
             location.replace(url.href);
           }}>Nueva versión · Actualizar</button>
         )}
-        {finishing?<LoadingScreen progress={{loaded:1,total:1}}/>:renderScreen()}
+        {finishing?<LoadingScreen mode={gameConfig.mode} progress={{loaded:1,total:1}}/>:renderScreen()}
 
         {showLeaveConfirm && (
           <div className="modal-backdrop" role="presentation" onClick={() => setShowLeaveConfirm(false)}>

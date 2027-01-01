@@ -55,15 +55,8 @@ body:has(.modal-backdrop) .reactions {display:none}
   75% {opacity:1}
   100% {opacity:0;transform:translate(3px,-55vh) scale(.9)}
 }
-/* En móviles, evitar recalcular el desenfoque sobre el lienzo animado. */
 @media (pointer:coarse), (max-width:760px) {
-  .reactions .reaction-bar .reaction-options, .reactions .reaction-toggle {
-    -webkit-backdrop-filter:none;
-    backdrop-filter:none;
-    background:linear-gradient(120deg,#ffffff14,#ffffff08),rgba(30,23,35,.82);
-    box-shadow:inset 0 0 0 1px #ffffff14;
-  }
-  .reaction-toggle {touch-action:manipulation;transition:transform .15s ease}
+  .reaction-toggle {touch-action:manipulation}
   .reaction-options {transform-origin:bottom right}
   .reaction-bubble {text-shadow:none;will-change:transform,opacity}
 }
@@ -76,19 +69,6 @@ body:has(.modal-backdrop) .reactions {display:none}
   .reaction-options button {width:min(44px,calc((100vw - 76px) / 5))}
 }
 
-/* Dejar sitio para la barra durante la revelación en teléfonos cortos. */
-@media (orientation:portrait) and (max-height:640px) {
-  .reaction-space .round-reveal .songs-wrap {margin-bottom:0}
-  .reaction-space .round-reveal .songs-voting-grid {row-gap:6px}
-  .reaction-space .round-reveal .song-slot .song-art {width:min(100%,var(--cover),calc(12 * var(--unit-height)));margin-bottom:2px}
-}
-@media (orientation:landscape) and (max-height:440px) {
-  .reaction-space .round-reveal .songs-wrap {margin-bottom:0}
-  .reaction-space .round-reveal .songs-voting-grid {row-gap:4px}
-  .reaction-space .round-reveal .song-slot .song-art {margin-bottom:1px}
-  .reaction-space .round-reveal :is(.songs-grid-count-5,.songs-grid-count-6) .song-art {width:min(100%,calc(17 * var(--unit-height)))}
-}
-
-@media(max-width:440px) and (max-height:640px){
-  #root .reaction-space .live-cover {width:min(68vw,calc(29 * var(--unit-height)))}
+@media(max-width:440px) and (max-height:640px) and (orientation:portrait){
+  #root .container.reaction-space {--disk:min(68vw,calc(29 * var(--unit-height)))}
 }

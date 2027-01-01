@@ -265,6 +265,8 @@ function checkVotes(room: Room) {
 
 // Una clave privada por pestaña permite recuperar la conexión antes de
 // que el servidor detecte el cierre del socket anterior.
+const lobbyReservations = new WeakMap<Room,NodeJS.Timeout>();
+const LOBBY_GRACE_MS = 3 * 60 * 1000;
 const seats = new WeakMap<Room, Map<string, string>>();
 io.on('connection', (socket) => {
   function assignSeat(room: Room, previous?: string) {
@@ -313,6 +315,10 @@ io.on('connection', (socket) => {
     const active = room.players.find(p => p.id === socket.id ||
       (p.id === knownId && (playerId === knownId || !io.sockets.sockets.has(p.id))));
     if (active && !room.isGameStarted) {
+      if (active.isHost) {
+        clearTimeout(lobbyReservations.get(room));
+        lobbyReservations.delete(room);
+      }
       const previous = active.id;
       if (previous !== socket.id) io.sockets.sockets.get(previous)?.leave(roomId);
       active.id = socket.id;
@@ -383,6 +389,9 @@ io.on('connection', (socket) => {
   }
   socket.on('join-room', join);
   socket.on('reconnect-room', join);
+  socket.on('lobby-ping', (ack:unknown) => {
+    if (typeof ack === 'function') ack();
+  });
 
   socket.on('start-game', async ({ roomId, config, recent }: { roomId: string; config: GameConfig; recent?:unknown }) => {
     const room = hosted(roomId);
@@ -396,9 +405,9 @@ io.on('connection', (socket) => {
     });
     advancing.add(room);
     try {
-      io.to(roomId).emit('game-loading', { loadedYears: 0, totalYears: 1 });
+      io.to(roomId).emit('game-loading', { mode:config.mode, loadedYears: 0, totalYears: 1 });
       const success = await gameManager.startGame(roomId, config,(loadedYears,totalYears)=>{
-        io.to(roomId).emit('game-loading',{loadedYears,totalYears});
+        io.to(roomId).emit('game-loading',{mode:config.mode,loadedYears,totalYears});
       },()=>{
         io.to(roomId).emit('round-limit',room.totalRounds);
         io.to(roomId).emit('catalog-notice',room.catalogNotice);
@@ -551,8 +560,9 @@ io.on('connection', (socket) => {
   });
 
   socket.on('get-top-genres', async (callback) => {
-    const genres = await deezer.getTopGenres();
-    callback(genres);
+    const genres = await deezer.getTopGenres(100);
+    const covers=Object.fromEntries(genres.map(g=>[g,deezer.GENRE_ARTISTS[g==='rock en español'?'rock en espanol':g]?.slice(0,3)??[]]));
+    callback(genres,covers);
   });
 
   socket.on('search-artists', async ({ query }, callback) => {
@@ -643,6 +653,23 @@ io.on('connection', (socket) => {
     const result = gameManager.findAndMarkPlayerDisconnected(socket.id);
     if (result) {
       const { roomId, room, playerName } = result;
+      if (result.reserveHost) {
+        // Se conserva el asiento con su clave para que el enlace siga funcionando.
+        const previous = socket.id;
+        const timeout = setTimeout(() => {
+          if (lobbyReservations.get(room) !== timeout) return;
+          lobbyReservations.delete(room);
+          if (gameManager.getRoom(roomId) !== room || room.isGameStarted ||
+              !room.players.some(p => p.id === previous && p.isHost)) return;
+          seats.get(room)?.delete(previous);
+          gameManager.removePlayer(roomId, previous);
+          if (room.players.length) io.to(roomId).emit('player-left', {
+            room: serializeRoom(room), message: playerName + ' se ha desconectado'
+          });
+        }, LOBBY_GRACE_MS).unref();
+        lobbyReservations.set(room, timeout);
+        return;
+      }
       
       if (room.isGameStarted) {
         // Partida activa: notificar que se desconectó pero puede reconectarse

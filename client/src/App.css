@@ -1529,42 +1529,6 @@ input[type='range']:active::-webkit-slider-thumb {
    10. UTILIDADES Y ANIMACIONES
    ========================================================================== */
 
-/* Aviso de "sin servidor": fijo arriba, por encima del header */
-.connection-banner {
-  position: fixed;
-  top: max(var(--space-xs), env(safe-area-inset-top, 0px));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: var(--z-modal);
-
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-
-  max-width: calc(100vw - var(--space-lg));
-  padding: var(--space-2xs) var(--space-md);
-  border-radius: var(--radius-pill);
-
-  background: rgba(250, 86, 73, 0.16);
-  border: 1px solid var(--color-eliminate);
-  backdrop-filter: blur(10px);
-
-  font-family: var(--font-bold);
-  font-size: clamp(0.68rem, 1.8vw, 0.8rem);
-  font-weight: 700;
-  color: var(--color-eliminate);
-  text-align: center;
-}
-
-.connection-banner__dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--color-eliminate);
-  flex: 0 0 auto;
-  animation: pulse 1.4s ease-in-out infinite;
-}
-
 .full-width { width: 100%; }
 .spacer { flex: 1; }
 .text-center { text-align: center; }
