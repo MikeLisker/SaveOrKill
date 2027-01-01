@@ -5,7 +5,11 @@ import axios from 'axios';
 import type { Room, Song } from './types.js';
 import { artistMatchesSelection, calculateMatchScore } from './deezer.js';
 
-type Catalog = { top: Song[]; albums: Song[]; requested?:number };
+import {candidate,type Candidate,type Discography} from './artistLive.js';
+const reservesByDeck=new WeakMap<Song[],Discography>();
+export function liveCandidates(deck:Song[]){return reservesByDeck.get(deck)}
+
+type Catalog = { concerts?:Discography; top: Song[]; albums: Song[]; requested?:number };
 type Entry = { expires: number; catalog: Catalog };
 const cache = new Map<string, Entry>();
 const pending = new Map<string, Promise<Catalog>>();
@@ -40,8 +44,11 @@ async function fetchCatalog(name: string, minimum:number): Promise<Catalog> {
   const [hits, releases] = await Promise.all([
     rows(base + '/top', { limit: 50 }), rows(base + '/albums', { limit: 100 })
   ]);
+  const live:Candidate[]=[];
   const seen = new Set<string>();
   function add(list: Song[], track: any, album = track?.album, genrePosition?:number) {
+    const concert=candidate(track,album,artist);
+    if(concert){live.push(concert);return}
     if (!track?.id || !track.title || !track.preview?.trim() || !artistMatchesSelection(artist.name, track.artist?.name || '')) return;
     if(excludedRecording(track)||excludedRecording(artist)||!validVersion(track.title,album?.title,track.title_version)) return;
     const song: Song = {
@@ -72,7 +79,7 @@ async function fetchCatalog(name: string, minimum:number): Promise<Catalog> {
   }
   await Promise.all(Array.from({ length: 4 }, worker));
   console.log('[Artista]', artist.name, 'top:', top.length, 'adicionales:', albums.length, 'pendientes:', queue.length);
-  return { top, albums };
+  return { top, albums, concerts:{artist:{name:artist.name,id:artist.id},live} };
 }
 
 async function catalogFor(name: string, minimum: number): Promise<Catalog> {
@@ -145,7 +152,9 @@ export async function artistDeck(room: Room, name: string, perRound: number, rou
   const deck=buildDeck(catalog, count, selectionHistory(room,'artist:'+clean(name)));
   const ids=new Set(deck.map(s=>s.id));
   const reserves=fisherYatesShuffle([...catalog.top,...catalog.albums].filter(s=>!ids.has(s.id)));
-  return [...deck,...reserves];
+  const pool=[...deck,...reserves];
+  if(perRound>1 && catalog.concerts)reservesByDeck.set(pool,catalog.concerts);
+  return pool;
 }
 
 const scoped=new WeakMap<Room,Map<string,Set<string>[]>>();
@@ -174,7 +183,7 @@ export function rememberRound(room: Room, songs: Song[], first: boolean, groups:
 export function resumeSelections(room:Room,input:unknown){
   if(!Array.isArray(input))return;
   const map=scoped.get(room)??new Map<string,Set<string>[]>();
-  for(const pair of input.slice(0,66)){
+  for(const pair of input.slice(0,67)){
     if(!Array.isArray(pair))continue;
     const [key,history]=pair;
     if(typeof key!=='string'||key.length>110||map.has(key)||!Array.isArray(history)||!history.length)continue;

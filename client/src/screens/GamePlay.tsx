@@ -1,7 +1,7 @@
 import RoundLabel from '../components/RoundLabel';
 import {TrackGrid,TrackText} from '../components/TrackGrid';
 import HostWait from '../components/HostWait';
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useLayoutEffect, useState, useEffect, useRef, useCallback } from 'react';
 import { socket } from '../socket';
 import SpotifyButton from '../components/SpotifyButton';
 import './PreviewIntro.css';
@@ -26,6 +26,7 @@ function VoteClock({seconds, mode}: {seconds:number; mode:GameMode}) {
 }
 
 interface GamePlayProps {
+  onTitleChange: (title: string) => void;
   audioRef: React.RefObject<HTMLAudioElement>;
   clock: { preview: number | null; voting: number | null };
   round: Round;
@@ -33,6 +34,10 @@ interface GamePlayProps {
   period?: string;
   roomId: string;
   isHost: boolean;
+  display:boolean;
+  silent:boolean;
+  interrupted:boolean;
+  displayClip?: {roundNumber:number;index:number;position:number};
   gameMode: GameMode;
   selectionType?: string;
   votes: Vote[];
@@ -42,7 +47,7 @@ interface GamePlayProps {
 const voteTint=({1:0.14,2:0.24,3:0.35} as Record<string,number>)[new URLSearchParams(location.search).get('tono')??'3']??0.35;
 
 
-export default function GamePlay({ round, totalRounds, period, roomId, isHost, gameMode, selectionType, votes, onTimerEnd, clock, audioRef }: GamePlayProps) {
+export default function GamePlay({ onTitleChange, round, totalRounds, period, roomId, isHost, display, silent, interrupted, displayClip, gameMode, selectionType, votes, onTimerEnd, clock, audioRef }: GamePlayProps) {
   const [selectedSong, setSelectedSong] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
   const [status, setStatus] = useState<Playback>('loading');
@@ -54,9 +59,18 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
   const deadline = useRef<number | null>(null);
   deadline.current = clock.voting == null ? null : clock.voting + VOTING_SECONDS * 1000;
   const started = clock.preview !== null;
-  const currentPreviewIndex = started ? clip.index : -1;
+  const shared = displayClip?.roundNumber===round.roundNumber ? displayClip : undefined;
+  const sharedIndex = clock.voting!==null ? round.songs.length : shared?.index ?? 0;
+  const currentPreviewIndex = !started ? -1 : silent ? sharedIndex :
+    (display || isHost) && clock.voting!==null ? round.songs.length : clip.index;
   const previewsPlayed = currentPreviewIndex >= round.songs.length;
   const votingStarted = clock.voting !== null && previewsPlayed;
+  const title = !previewsPlayed ? 'Escucha las canciones'
+    : !votingStarted ? 'Repite canciones'
+    : display ? 'Votos en directo'
+    : gameMode === 'eliminate' ? 'Elige qué canción eliminar' : 'Elige qué canción salvar';
+  useLayoutEffect(() => onTitleChange(title), [title, onTitleChange]);
+
   const voteCounts: Record<string, number> = {};
   for (const vote of votes) voteCounts[vote.songId] = (voteCounts[vote.songId] ?? 0) + 1;
   const myVote = selectedSong ?? votes.find(v => v.playerId === socket.id)?.songId;
@@ -72,27 +86,39 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
   }, []);
 
   useEffect(() => {
+    if(silent) return;
     registerAudioElement(audioRef.current);
     return () => {
       stop();
       registerAudioElement(null);
     };
-  }, [audioRef, stop]);
+  }, [audioRef, stop, silent]);
 
   const tracks = useRef(round.songs);
   useEffect(() => {
-    if (!started || !audioRef.current) return;
+    if (!started || silent || !audioRef.current) return;
+    if (interrupted) { stop(); setPlayingPreviewId(null); return; }
+    if ((isHost && clock.voting !== null) || (display && sharedIndex>=tracks.current.length)) {
+      setClip({index:tracks.current.length,remainingMs:0});
+      return;
+    }
+    let sent=-1,last=0;
     const player = playSequence(audioRef.current, tracks.current, () => deadline.current,
       (index, state, remainingMs) => {
         setStatus(state);
         setClip({index, remainingMs});
-      });
+        if(display && socket.connected && (index!==sent || Date.now()-last>=1000)) {
+          sent=index;
+          last=Date.now();
+          socket.emit('display-clip',{roomId,roundNumber:round.roundNumber,index,position:Math.max(0,CLIP_MS-remainingMs)});
+        }
+      },display ? shared : undefined);
     sequence.current = player;
     return () => {
       player.dispose();
       sequence.current = undefined;
     };
-  }, [started, audioRef]);
+  }, [started, audioRef, silent, display, interrupted]);
 
   useEffect(() => {
     if (clock.voting == null) return;
@@ -105,10 +131,11 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
       document.removeEventListener('visibilitychange', refresh);
     };
   }, [clock.voting]);
-  useEffect(() => { if (timer === 0) onTimerEnd(); }, [timer, onTimerEnd]);
+  useEffect(() => { if (timer === 0 && !interrupted && !display && !silent) onTimerEnd(); }, [timer, onTimerEnd]);
 
   useEffect(() => {
     if (!votingStarted) return;
+    sequence.current?.dispose();
     stop();
     setPlayingPreviewId(null);
     setStatus('loading');
@@ -139,10 +166,6 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
   return (
     <>
       {started && (!showingPreview || !song) && <RoundLabel round={round} total={totalRounds} period={roundPeriod} />}
-      {previewsPlayed && !votingStarted && (
-        <p className="voting-hint repeat-title" data-mode={gameMode}>Repite la canción que te perdiste</p>
-      )}
-
       {!started && (
         <section className="preview-intro" data-mode={gameMode}>
           <RoundLabel round={round} total={totalRounds} period={roundPeriod} />
@@ -152,8 +175,8 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
             <PreviewBars />
           </div>
           <p>
-            Escucharás <strong>{round.songs.length} canciones</strong>, {CLIP_MS / 1000} segundos de cada una.<br />{' '}
-            Tendrás <strong>{VOTING_SECONDS} segundos para votar</strong> y elegir cuál {gameMode === 'eliminate' ? 'eliminar' : 'salvar'}.
+            {display ? 'Reproducirás' : silent ? 'Escucharás en la pantalla principal' : 'Escucharás'} <strong>{round.songs.length} canciones</strong>, {CLIP_MS / 1000} segundos de cada una.<br />{' '}
+            {display ? 'Los jugadores tendrán' : 'Tendrás'} <strong>{VOTING_SECONDS} segundos para votar</strong> y elegir cuál {gameMode === 'eliminate' ? 'eliminar' : 'salvar'}.
           </p>
           {isHost ? (
             <button
@@ -178,7 +201,7 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
               <button type="button" className="btn btn--white round-action" onClick={() => sequence.current?.resume()}>
                 <Play size={18} /> {status === 'blocked' ? 'Activar sonido' : 'Reintentar audio'}
               </button>
-            ) : status === 'loading' ? <span className="audio-loading">Cargando audio…</span> : (
+            ) : !silent && status === 'loading' ? <span className="audio-loading">Cargando audio…</span> : (
               <span key={gameMode} className="now-playing" data-mode={gameMode}>
                 <span className="play-word">{Array.from(playingLabel, (letter, i) => (
                   <span key={i} style={{animationDelay: i * 88 + 'ms'}}>{letter}</span>
@@ -224,15 +247,6 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
 
       {!showingPreview && (
         <>
-          {votingStarted && previewsPlayed && (
-            <p
-              className="voting-hint"
-              style={{ color: gameMode === 'eliminate' ? 'var(--color-eliminate)' : 'var(--color-save)' }}
-            >
-              Elige qué canción {gameMode === 'eliminate' ? 'ELIMINAR' : 'SALVAR'}
-            </p>
-          )}
-
           {votingStarted && (
             <VoteClock seconds={timer} mode={gameMode} />
           )}
@@ -242,7 +256,7 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
               const voteCount = voteCounts[song.id] || 0;
               const isSelected = myVote === song.id;
               const isEliminate = gameMode === 'eliminate';
-              const canVote = votingStarted && previewsPlayed;
+              const canVote = !display && votingStarted && previewsPlayed;
               const accent = isEliminate ? 'var(--color-eliminate)' : 'var(--color-save)';
 
               return (
@@ -300,7 +314,7 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
 
                     {/* Rejugar el preview. Visible siempre (antes solo aparecía
                         con :hover, lo que lo hacía inalcanzable en móvil). */}
-                    {previewsPlayed && !votingStarted && (
+                    {!silent && previewsPlayed && !votingStarted && (
                       <div className="song-preview-overlay" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
@@ -360,10 +374,15 @@ export default function GamePlay({ round, totalRounds, period, roomId, isHost, g
                   onClick={handleStartVoting}
 
                 >
-                  VOTAR
+                  {display ? "ABRIR VOTACIÓN" : "VOTAR"}
                 </button>
               ) : (
-                <HostWait action="inicie la votación" />
+                <>
+                  <HostWait action="inicie la votación" />
+                  <p className="replay-help">{silent
+                    ? 'Pídele al host que repita la canción que te perdiste.'
+                    : 'Toca una portada para volver a escuchar la canción.'}</p>
+                </>
               )}
             </div>
           )}

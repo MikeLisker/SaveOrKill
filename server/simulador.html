@@ -32,7 +32,7 @@ function options(el,items,value){
 let genres,type,vs,step;
 function limits(){
   const n=+size.value,limit=n>=5?10:n>=3?15:20;
-  const max=step&&!vs?Math.min(limit,1+Math.floor((2025-Number($('a').value))/step)):limit;
+  const max=step&&!vs?Math.min(limit,1+Math.floor((2026-Number($('a').value))/step)):limit;
   options(rounds,seq(max),Math.min(max,+rounds.value||5));
 }
 function configure(){
@@ -44,7 +44,7 @@ function configure(){
     field.id=i?'b':'a';field.required=true;
     box.replaceChildren(({artist:'Artista',genre:'Género',year:'Año',decade:'Década'})[type]+(vs?' '+(i+1):step?' inicial':''),field);
     if(type==='artist'){field.placeholder=i?'Metallica':'Avril Lavigne';field.maxLength=100}
-    else if(step)options(field,seq(step===1?66:7,1960,step).reverse(),i?2000:2010);
+    else if(step)options(field,seq(step===1?67:7,1960,step).reverse(),i?2000:2010);
     else options(field,genres,i?'pop':'rock');
     field.onchange=limits;
   }

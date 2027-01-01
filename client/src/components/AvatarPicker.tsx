@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import GameDialog from './GameDialog';
 import { Check } from 'lucide-react';
 
 export const avatarCount = 16;
@@ -10,29 +10,9 @@ interface Props {
 }
 
 export default function AvatarPicker({ selectedAvatar, onSelect, onClose }: Props) {
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', key);
-    return () => document.removeEventListener('keydown', key);
-  }, [onClose]);
-
   return (
-    <div
-      className="modal-backdrop"
-      role="presentation"
-      onClick={onClose}
-    >
-      <div
-        className="modal modal--wide"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Elige tu avatar"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h2 className="modal__title">Elige tu Avatar</h2>
-
+    <GameDialog kind="avatars" title="Elige tu avatar" onClose={onClose}>
+      <button type="button" className="avatar-close" aria-label="Cerrar" onClick={onClose}>×</button>
         <div className="avatar-grid">
           {Array.from({ length: avatarCount }, (_, i) => i + 1).map((avatarNum) => (
             <button
@@ -40,7 +20,6 @@ export default function AvatarPicker({ selectedAvatar, onSelect, onClose }: Prop
               key={avatarNum}
               onClick={() => onSelect(avatarNum)}
               aria-label={`Avatar ${avatarNum}`}
-              autoFocus={selectedAvatar === avatarNum}
               aria-pressed={selectedAvatar === avatarNum}
               className={`avatar-option ${selectedAvatar === avatarNum ? 'is-selected' : ''}`}
             >
@@ -70,7 +49,6 @@ export default function AvatarPicker({ selectedAvatar, onSelect, onClose }: Prop
             </button>
           ))}
         </div>
-      </div>
-    </div>
+    </GameDialog>
   );
 }

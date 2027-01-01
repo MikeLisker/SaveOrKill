@@ -2,13 +2,16 @@ import type {GameConfig,Room,Song} from './types.js';
 import {genreMatch} from './classification.js';
 import {genreNames,genreArtist,genreTop} from './deezer.js';
 import {genreSongs,popRockSongs,periodSongs,resolveTrack} from './catalog.js';
-import {artistDeck,historyKeys,recency,selectionHistory,rememberRound} from './artistMode.js';
+import {expand,isLive,liveReserve,renewLive,work} from './artistLive.js';
+import {liveCandidates,artistDeck,historyKeys,recency,selectionHistory,rememberRound} from './artistMode.js';
 import {clean,keys,unique,songKey} from './songRules.js';
 import {fisherYatesShuffle} from './shuffle.js';
 
 type Mode=Exclude<GameConfig['selectionType'],'versus'>;
 type PreparedRound={songs:Song[];groups:Map<string,Song[]>;order?:[string,string]};
 type Plan={
+  live?:ReturnType<typeof liveReserve>;
+  liveWorks:Set<string>;
   draws?:Awaited<ReturnType<typeof genreDraw>>[];
   type:Mode;
   pools:Song[][];
@@ -116,23 +119,29 @@ export async function planGame(room:Room,config:GameConfig,progress?:(done:numbe
   const range=!vs && (type==='year'?config.yearRange:type==='decade'?config.decadeRange:null);
   if(!vs && (type==='year'||type==='decade') && !range)return false;
   const step=type==='year'?1:10;
-  if(range && (!Number.isInteger(range.start)||!Number.isInteger(range.end)||range.start<1960||range.end>2025||
+  if(range && (!Number.isInteger(range.start)||!Number.isInteger(range.end)||range.start<1960||range.end>2026||
       range.end<range.start||range.start%step||range.end%step))return false;
-  const limit=mode==='year'?2025-1960+1:n>=5?10:n>=3?15:20;
+  const limit=mode==='year'?2026-1960+1:n>=5?10:n>=3?15:20;
   const wanted=range?(range.end-range.start)/step+1:config.totalRounds??limit;
   if(!Number.isInteger(wanted)||wanted<1||wanted>limit)return false;
   const values=vs?[duel!.option1,duel!.option2]:[range?String(range.start):config.artist && type==='artist'?config.artist:config.genre??''];
   if(values.some(v=>typeof v!=='string'||!v.trim()||v.length>100))return false;
-  if(vs && (clean(values[0])===clean(values[1]) || ((type==='year'||type==='decade') && values.some(v=>!/^\d{4}s?$/.test(v) || parseInt(v)<1960 || parseInt(v)>2025 || type==='decade' && parseInt(v)%10!==0))))return false;
+  if(vs && (clean(values[0])===clean(values[1]) || ((type==='year'||type==='decade') && values.some(v=>!/^\d{4}s?$/.test(v) || parseInt(v)<1960 || parseInt(v)>2026 || type==='decade' && parseInt(v)%10!==0))))return false;
   const draws=type==="genre"?await Promise.all(values.map(v=>genreDraw(room,v))):undefined;
   const pools=draws?.map(d=>d.pool)??await Promise.all(values.map(v=>source(room,type,v,vs?1:n,range?1:wanted)));
   if(room.gameConfig!==config)return false;
-  const plan:Plan={type,draws,pools,cancel:new AbortController(),pending:[],history:new Map(),onShortfall,invalid:new Set(),scopes:values.map(v=>type+':'+(type==='year'||type==='decade'?parseInt(v):clean(v))),last:new Map(),rounds:[],seen:new Set(),period:range?range.start:undefined};
+  const plan:Plan={liveWorks:new Set(),type,draws,pools,cancel:new AbortController(),pending:[],history:new Map(),onShortfall,invalid:new Set(),scopes:values.map(v=>type+':'+(type==='year'||type==='decade'?parseInt(v):clean(v))),last:new Map(),rounds:[],seen:new Set(),period:range?range.start:undefined};
   // Las rondas que ya se hayan mostrado no deben cambiar el sorteo en curso.
   for(const key of plan.scopes)plan.history.set(key,selectionHistory(room,key).slice());
   plans.set(room,plan);
-  const capacity=draws?wanted:vs?Math.min(pools[0].length,pools[1].length,Math.floor(unique(pools.flat()).length/2)):
+  let capacity=draws?wanted:vs?Math.min(pools[0].length,pools[1].length,Math.floor(unique(pools.flat()).length/2)):
     Math.floor(pools[0].length/n);
+  const concerts=mode==='artist' && pools[0].length?liveCandidates(pools[0]):undefined;
+  if(concerts && capacity<wanted){
+    const available=concerts.live.length?concerts.live:await expand(concerts);
+    if(plans.get(room)!==plan)return false;
+    if(available.length)capacity=wanted;
+  }
   if(!capacity)return false;
   room.totalRounds=range?wanted:Math.min(wanted,capacity);
 
@@ -256,6 +265,43 @@ function choose(plan:Plan,pool:Song[],round:number,chosen:Song[],history:Set<str
   });
   return options && draw(options,s=>score(s)*(plan.type==='year'?1:[1,.85,.70][s.tier??1]));
 }
+// Completar únicamente una ronda que ya agotó sus opciones de estudio.
+async function completeArtist(room:Room,plan:Plan,picked:Song[],size:number){
+  const additions:Song[]=[];
+  const used=new Set(plan.seen);
+  const current=picked.filter(Boolean);
+  current.forEach(s=>add(used,s));
+  const pending=()=>plan.rounds.slice(room.currentRound?.roundNumber??0);
+  const source=liveCandidates(plan.pools[0]);
+  if(!source)return false;
+  plan.live??=liveReserve(source,new Set(
+    [...current,...pending().flatMap(r=>r.songs)].filter(s=>!isLive(s)).map(songKey)
+  ),plan.cancel.signal);
+  while(current.length+additions.length<size){
+    const {value:song,done}=await plan.live.next();
+    if(done || plans.get(room)!==plan)return false;
+    if(known(used,song) || plan.liveWorks.has(work(song)))continue;
+    additions.push(song);
+    plan.liveWorks.add(work(song));
+    add(used,song);
+  }
+  // Intercambiar solo dentro de rondas aún no enviadas, una vez asegurada la ronda completa.
+  for(const live of additions){
+    const key=work(live);
+    const ready=pending().find(r=>r.songs.some(s=>!isLive(s)&&songKey(s)===key));
+    const spare=ready?.songs.find(s=>!isLive(s)&&!plan.liveWorks.has(songKey(s)));
+    if(ready && spare){
+      const group=ready.groups.get(plan.scopes[0])!;
+      ready.songs[ready.songs.indexOf(spare)]=live;
+      group[group.indexOf(spare)]=live;
+      current.push(spare);
+    }else current.push(live);
+    add(plan.seen,live);
+  }
+  picked.splice(0,picked.length,...current);
+  return true;
+}
+
 async function prepareRound(room:Room,plan:Plan,round:number){
   const config=room.gameConfig!;
   const vs=config.selectionType==='versus';
@@ -285,7 +331,7 @@ async function prepareRound(room:Room,plan:Plan,round:number){
     }
   }
   const rejected=new Set<string>();
-  for(let batch=0;!plan.draws && batch<12 && picked.filter(Boolean).length<sides.length;batch++){
+  for(let batch=0;!plan.draws && batch<(config.selectionType==='artist'?pools[0].length:12) && picked.filter(Boolean).length<sides.length;batch++){
     if(plans.get(room)!==plan)return;
     const selected=picked.filter(Boolean);
     const tasks:{song:Song;index:number}[]=[];
@@ -311,7 +357,9 @@ async function prepareRound(room:Room,plan:Plan,round:number){
       picked[tasks[i].index]=s;
     });
   }
-  if(picked.filter(Boolean).length!==sides.length)return;
+  if(picked.filter(Boolean).length!==sides.length){
+    if(config.selectionType!=='artist' || !pools[0].length || !await completeArtist(room,plan,picked,sides.length))return;
+  }
   const groups=new Map<string,Song[]>();
   for(const [i,s] of picked.entries()){
     add(plan.seen,s);
@@ -357,7 +405,7 @@ async function renew(room:Room,plan:Plan){
         if(!expiresSoon(song))continue;
         const pending=()=>plans.get(room)===plan && (room.currentRound?.roundNumber??0)<=plan.rounds.indexOf(ready);
         if(!pending())return;
-        const updated=await resolveTrack({...song,references:[song.id]});
+        const updated=isLive(song)?await renewLive(song):await resolveTrack({...song,references:[song.id]});
         if(!pending())return;
         if(updated && !expiresSoon(updated)){song.previewUrl=updated.previewUrl;continue}
         const side=plan.scopes.indexOf(scope);

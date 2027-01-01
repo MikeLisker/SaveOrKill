@@ -1,6 +1,6 @@
 import {TrackText} from '../components/TrackGrid';
 import HostWait from '../components/HostWait';
-import { Check, X, RotateCcw, Users, Layers } from 'lucide-react';
+import { Check, X, Users, Layers } from 'lucide-react';
 import type { GameMode, Round } from '../types';
 
 export type Highlight = { name: string; artist: string; albumArt: string; votes: number };
@@ -22,10 +22,11 @@ function VoteTimes({ fastest, duel, ranked, unranked = [], awards, best, affinit
   const slow = ranked[ranked.length - 1]?.ms;
   const rows = [...ranked, ...unranked.map(player => ({...player, ms:null, rounds:0}))];
   if (!rows.length) return null;
-  if (rows.length >= 3 && awards?.length) return (
+  if (rows.length >= 3) return (
     <section className="time-board card awards">
       <h2>Premios de la partida</h2>
-      <ol>{awards.map(({title,detail,people}) => (
+      {!awards?.length && <p>No hubo suficientes votos para repartir premios.</p>}
+      <ol>{awards?.map(({title,detail,people}) => (
         <li key={title}>
           <div className="award-faces">{people.map((p,i) =>
             <img key={i} src={`/Avatares/${p.avatar ?? 1}.png`} alt="" />)}</div>
@@ -36,14 +37,14 @@ function VoteTimes({ fastest, duel, ranked, unranked = [], awards, best, affinit
   );
   return (
     <section className="time-board card">
-      <h2>{rows.length === 1 ? 'Tu partida' : rows.length === 2 ? 'Afinidad musical' : 'Tiempo medio de voto'}</h2>
+      <h2>{rows.length === 1 ? 'Tu partida' : 'Afinidad musical'}</h2>
       {rows.length === 2 && <div>{affinity ? 'Coincidieron en ' + affinity.same + ' de ' + affinity.shared + (affinity.shared === 1 ? ' ronda' : ' rondas') : 'Sin rondas votadas en común'}</div>}
       {duel && fastest && rows.length === 1 && <div className="duel-fastest">
         <img src={fastest.albumArt} alt="" />
         <div><b>Tu voto más rápido</b><strong><TrackText text={fastest.name}/></strong><small>{fastest.artist} · {(fastest.ms/1000).toFixed(2).replace('.', ',')} s</small></div>
       </div>}
       {best != null && <div>Tu voto más rápido · {(best/1000).toFixed(2).replace('.', ',')} s</div>}
-      {rows.length <= 2 && <small>Tiempo medio de voto</small>}
+      <small>Tiempo medio de voto</small>
       <ol>
         {rows.map(({name, avatar, ms, rounds}, i) => (
           <li key={i}>
@@ -63,7 +64,32 @@ function VoteTimes({ fastest, duel, ranked, unranked = [], awards, best, affinit
   );
 }
 
+function DisplaySummary({stats,rounds}:{stats:GameStats;rounds:number}) {
+  const voter=stats.ranked[0];
+  const player=voter ?? stats.unranked?.[0];
+  if (!player) return null;
+  const seconds=(ms?:number)=>ms==null ? '—' : (ms/1000).toFixed(2).replace('.',',')+' s';
+  return (
+    <section className="time-board card display-summary">
+      <header>
+        <img src={'/Avatares/'+(player.avatar ?? 1)+'.png'} alt="" />
+        <div><small>Resumen de la partida</small><h2>{player.name}</h2></div>
+      </header>
+      <dl>
+        <div><dt>Rondas con voto</dt><dd>{voter?.rounds ?? 0} de {rounds}</dd></div>
+        <div><dt>Tiempo medio</dt><dd>{seconds(voter?.ms)}</dd></div>
+        <div><dt>Voto más rápido</dt><dd>{seconds(stats.fastest?.ms ?? stats.best)}</dd></div>
+      </dl>
+      {stats.duel && stats.fastest && <div className="duel-fastest">
+        <img src={stats.fastest.albumArt} alt="" />
+        <div><strong><TrackText text={stats.fastest.name}/></strong><small>{stats.fastest.artist}</small></div>
+      </div>}
+    </section>
+  );
+}
+
 interface GameFinishedProps {
+  display: boolean;
   stats?: GameStats;
   highlight?: Highlight | null;
   isHost: boolean;
@@ -73,7 +99,7 @@ interface GameFinishedProps {
   onPlayAgain: () => void;
 }
 
-export default function GameFinished({ stats, highlight, isHost, round, mode, playerCount, onPlayAgain }: GameFinishedProps) {
+export default function GameFinished({ display, stats, highlight, isHost, round, mode, playerCount, onPlayAgain }: GameFinishedProps) {
   const Mark = mode === 'eliminate' ? X : Check;
   const participants = stats?.unranked ? stats.ranked.length + stats.unranked.length : playerCount;
   const duel = stats?.duel;
@@ -84,8 +110,8 @@ export default function GameFinished({ stats, highlight, isHost, round, mode, pl
   const speedy = solo ? stats?.fastest : undefined;
   const featured = solo ? speedy : highlight;
   const seconds = speedy ? (speedy.ms / 1000).toFixed(2).replace('.', ',') : '';
-  const quickLabel = mode === 'eliminate' ? 'Tu eliminación más rápida' : '¿Tu favorita?';
-  const quickTime = (mode === 'eliminate' ? 'La eliminaste en ' : 'La salvaste en ') + seconds + ' s';
+  const quickLabel = display ? 'Decisión más rápida' : mode === 'eliminate' ? 'Tu eliminación más rápida' : '¿Tu favorita?';
+  const quickTime = display ? (mode === 'eliminate' ? 'Eliminada en ' : 'Salvada en ') + seconds + ' s' : (mode === 'eliminate' ? 'La eliminaste en ' : 'La salvaste en ') + seconds + ' s';
   const fact = stats?.fact && <div className="finale-fact">
       <strong>¿Sabías que…?</strong>
       {stats.fact}
@@ -96,9 +122,8 @@ export default function GameFinished({ stats, highlight, isHost, round, mode, pl
   const total = duel?.votes.reduce((sum,n)=>sum+n,0) ?? 0;
   const covers = featured?.albumArt ? [{id:"highlight", albumArt:featured.albumArt}] : round?.songs.filter(song => song.albumArt).slice(0, 2);
   return (
-    <section className="screen-container finale" data-mode={mode}>
-      <h1 className={winner ? "winner-title" : undefined}>{duel ? (winner ? labels[duel.type] + (duel.type === 'decade' ? ' ganadora' : ' ganador') : 'Empate en Versus') : '¡Juego terminado!'}</h1>
-      <div className="finale-grid" data-duel={!!duel}>
+    <section className="finale" data-mode={mode}>
+      <div className="final-layout" data-duel={!!duel}>
         <div className="record-summary">
           {duel ? (
             <div className="winner-panel">
@@ -120,7 +145,7 @@ export default function GameFinished({ stats, highlight, isHost, round, mode, pl
               )}
               <div className="duel-details">
                 <div className="duel-summary">
-                  <h2 className="duel-heading">Resultado del duelo</h2>
+                  <h2 className="duel-heading">{winner ? labels[duel.type] + (duel.type === 'decade' ? ' ganadora' : ' ganador') : 'Empate en Versus'}</h2>
                   <div className="duel-score">{duel.options.map((option,i)=>
                     <div key={i} data-win={option===winner}><b>{duel.votes[i]}</b>{option}</div>)}</div>
                   {total > 0 && <div className="duel-meter" aria-hidden="true">
@@ -146,7 +171,8 @@ export default function GameFinished({ stats, highlight, isHost, round, mode, pl
           )}
           {!duel && fact}
         </div>
-        {stats && <VoteTimes {...stats} best={speedy ? undefined : stats.best} />}
+        {stats && (display && solo ? <DisplaySummary stats={stats} rounds={round?.roundNumber ?? 0}/>
+          : <VoteTimes {...stats} best={speedy ? undefined : stats.best} />)}
       </div>
       <div className="finale-content">
         <div className="finale-stats">
@@ -155,7 +181,7 @@ export default function GameFinished({ stats, highlight, isHost, round, mode, pl
         </div>
         {isHost ? (
           <button type="button" className="btn btn--primary btn--lg btn--block" onClick={onPlayAgain}>
-            <RotateCcw size={20} /> Jugar de nuevo
+            Volver a jugar
           </button>
         ) : (
           <HostWait action="inicie otra partida" />

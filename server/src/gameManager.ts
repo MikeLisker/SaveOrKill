@@ -11,13 +11,14 @@ function generateRoomId(): string {
   return Math.random().toString(36).substring(2, 8).toUpperCase();
 }
 
-export function createRoom(playerName: string, playerId: string, playerAvatar: number): Room {
+export function createRoom(playerName: string, playerId: string, playerAvatar: number, display = false): Room {
   let roomId = generateRoomId();
   while (rooms.has(roomId)) roomId = generateRoomId();
   
   const room: Room = {
     id: roomId,
-    players: [{
+    displayId: display ? playerId : undefined,
+    players: display ? [] : [{
       id: playerId,
       name: playerName,
       isHost: true,
@@ -78,12 +79,14 @@ export function removePlayer(roomId: string, playerId: string): boolean {
   room.players = room.players.filter((p: Player) => p.id !== playerId);
   
   // Si sale el host, asignar a otro
-  if (room.players.length > 0 && !room.players.some((p: Player) => p.isHost)) {
-    room.players[0].isHost = true;
+  if (!room.displayId && room.players.length > 0 && !room.players.some((p: Player) => p.isHost)) {
+    const next = room.players.find(p => !room.waitingPlayers?.has(p.id)) ?? room.players[0];
+    next.isHost = true;
+    room.waitingPlayers?.delete(next.id);
   }
   
   // Si no quedan jugadores, eliminar sala
-  if (room.players.length === 0) {
+  if (!room.displayId && room.players.length === 0) {
     clearTimeout(expiry.get(roomId));
     expiry.delete(roomId);
     clearPlan(room);
@@ -91,6 +94,14 @@ export function removePlayer(roomId: string, playerId: string): boolean {
   }
   
   return true;
+}
+
+export function closeDisplay(room:Room) {
+  if (!room.displayId || rooms.get(room.id)!==room) return;
+  clearTimeout(expiry.get(room.id));
+  expiry.delete(room.id);
+  clearPlan(room);
+  rooms.delete(room.id);
 }
 
 export function transferHost(roomId: string, newHostPlayerId: string): Room | null {
@@ -149,7 +160,7 @@ export function markPlayerDisconnected(roomId: string, playerId: string): Room |
     room.players = room.players.filter((p: Player) => p.id !== playerId);
     
     // Si el que se desconectó era host, asignar a otro
-    if (!room.players.some((p: Player) => p.isHost) && room.players.length > 0) {
+    if (!room.displayId && !room.players.some((p: Player) => p.isHost) && room.players.length > 0) {
       room.players[0].isHost = true;
       room.waitingPlayers?.delete(room.players[0].id);
       // Limpiar el flag de host de todos los desconectados
@@ -178,6 +189,8 @@ export function findAndMarkPlayerDisconnected(playerId: string): { roomId: strin
     if (player) {
       const playerName = player.name;
       
+      // Una suspensión móvil conserva el asiento del host, también en partida.
+      if (player.isHost) return { roomId, room, playerName, reserveHost:true };
       if (room.isGameStarted) {
         // Marcar como desconectado si hay partida activa
         const updatedRoom = markPlayerDisconnected(roomId, playerId);
@@ -185,8 +198,6 @@ export function findAndMarkPlayerDisconnected(playerId: string): { roomId: strin
           return { roomId, room: updatedRoom, playerName };
         }
       } else {
-        // Una suspensión móvil no equivale a salir voluntariamente.
-        if (player.isHost) return { roomId, room, playerName, reserveHost:true };
         removePlayer(roomId, playerId);
         const updatedRoom = getRoom(roomId);
         return { roomId, room: updatedRoom || room, playerName };
@@ -314,6 +325,7 @@ export function resetGame(roomId: string): boolean {
   const room = rooms.get(roomId);
   if (!room) return false;
   
+  room.displayClip = undefined;
   room.gameConfig = null;
   room.currentRound = null;
   room.allSongs = [];

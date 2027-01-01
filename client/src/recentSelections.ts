@@ -20,7 +20,7 @@ export function recentSelections(config:GameConfig){
   const range=type==='year'?config.yearRange:config.decadeRange;
   const step=type==='year'?1:10;
   const values=vs?[vs.option1,vs.option2]:type==='genre'?[config.genre]:type==='artist'?[config.artist]:
-    range?Array.from({length:Math.min(66,1+(range.end-range.start)/step)},(_,i)=>String(range.start+i*step)):[];
+    range?Array.from({length:Math.min(67,1+(range.end-range.start)/step)},(_,i)=>String(range.start+i*step)):[];
   return values.map(v=>{
     const name=String(v).toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
     const scope=type+':'+(type==='year'||type==='decade'?parseInt(name,10):name);

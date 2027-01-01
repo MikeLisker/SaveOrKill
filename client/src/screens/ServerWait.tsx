@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import PreviewBars from '../components/PreviewBars';
 
-export default function ServerWait() {
+export default function ServerWait({reconnecting=false,waitingDisplay=false}:{reconnecting?:boolean;waitingDisplay?:boolean}) {
   const panel = useRef<HTMLDialogElement>(null);
   const [slow, setSlow] = useState(false);
 
@@ -21,8 +21,8 @@ export default function ServerWait() {
       onCancel={event => event.preventDefault()}>
       <img src="/Logo/Logo Save or Kill.svg" alt="Save or Kill" />
       <div role="status">
-        <h1 id="server-title">{slow ? 'Seguimos intentando conectar' : 'Ya casi estamos'}</h1>
-        <p>{slow ? 'Comprueba tu conexión. Volveremos a intentarlo automáticamente.' : 'Estamos preparando el juego para ti.'}</p>
+        <h1 id="server-title">{waitingDisplay ? 'Partida en pausa' : reconnecting ? 'Reconectando…' : slow ? 'Seguimos intentando conectar' : 'Ya casi estamos'}</h1>
+        {(!reconnecting || slow) && <p>{waitingDisplay ? 'Esperando a la pantalla principal…' : slow ? 'Comprueba tu conexión. Volveremos a intentarlo automáticamente.' : 'Estamos preparando el juego para ti.'}</p>}
       </div>
       <div className="wait-wave" aria-hidden="true"><PreviewBars/><PreviewBars/></div>
     </dialog>

@@ -395,8 +395,7 @@ button {
    de un color plano. Coherente con los contenedores oscuros de la app
    (inicio, selector de avatar, carga, fin de partida).
    IMPORTANTE: solo en `.btn`, nunca en el `button` sin clase — un montón de
-   botones "invisibles" de la app (el disparador del avatar en EnterName,
-   los ítems de las listas desplegables en VersusSelect...) se apoyan en
+   botones "invisibles" de la app (como el disparador del avatar en EnterName) se apoyan en
    `background:transparent; border:none` para no pintar nada. El blur SÍ se
    ve aunque el fondo sea transparente (difumina lo que hay detrás), así que
    colarlo en el selector `button` genérico dejaba un recuadro oscuro y
@@ -409,8 +408,7 @@ button {
 /* Hover solo donde existe un puntero real: en táctil el estado :hover
    se queda "pegado" tras el tap.
    Solo `.btn`, NUNCA el `button` a secas: mismo motivo que el blur de
-   arriba — los botones sin clase (el disparador del avatar, los ítems de
-   VersusSelect...) heredan `border-radius` de la regla base, y si además
+   arriba — los botones sin clase (como el disparador del avatar) heredan `border-radius` de la regla base, y si además
    pintan un `box-shadow`/`background-color` en :hover, aparece un halo
    blanco con forma de cuadrado redondeado detrás de un icono que debería
    quedarse invisible. */
@@ -941,59 +939,6 @@ input[type='range']:active::-webkit-slider-thumb {
 
 /* --- Modal genérico: respaldo + panel, para no seguir reinventando cada
    overlay a mano (error global, selector de avatar, etc). ------------------ */
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-md);
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(6px);
-  z-index: var(--z-modal);
-  animation: modalBackdropIn 0.15s var(--ease-out);
-}
-
-.modal {
-  width: 100%;
-  max-width: 420px;
-  max-height: 85svh;
-  overflow-y: auto;
-  background: rgba(37, 32, 40, 0.55);
-  backdrop-filter: blur(20px) saturate(150%);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-lg);
-  padding: var(--space-lg);
-  box-shadow: 0 20px 60px -10px rgba(0, 0, 0, 0.7);
-  animation: modalPanelIn 0.2s var(--ease-spring);
-}
-
-.modal--danger {
-  border-color: rgba(250, 86, 73, 0.5);
-  box-shadow: 0 20px 60px -10px rgba(0, 0, 0, 0.7), 0 0 30px rgba(250, 86, 73, 0.25);
-}
-
-.modal--wide {
-  max-width: 560px;
-}
-
-.modal__title {
-  margin: 0 0 var(--space-sm);
-  font-size: clamp(1.1rem, 3vw, 1.3rem);
-}
-
-.modal--danger .modal__title {
-  color: var(--color-eliminate);
-}
-
-.modal__body {
-  margin: 0 0 var(--space-lg);
-  font-size: 0.95rem;
-  line-height: 1.4;
-  color: var(--color-text);
-}
-
 @keyframes modalBackdropIn {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -1008,19 +953,6 @@ input[type='range']:active::-webkit-slider-thumb {
    Sin recuadro en el seleccionado (se quitó a petición): la confirmación
    ahora es una insignia de check en la esquina, más discreta que un borde
    grueso alrededor de toda la miniatura. */
-.avatar-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
-  gap: var(--space-sm);
-}
-
-@media (min-width: 640px) {
-  .avatar-grid {
-    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
-    gap: var(--space-md);
-  }
-}
-
 .avatar-option {
   cursor: pointer;
   padding: 0;
@@ -1209,16 +1141,7 @@ input[type='range']:active::-webkit-slider-thumb {
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 4px rgba(0, 0, 0, 0.5));
 }
 
-.voting-hint {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2xs);
-  text-align: center;
-  font-weight: 700;
-  font-size: clamp(0.8rem, 2.4vw, 0.95rem);
-  margin: 0 auto clamp(0.5rem, 1.2vw, 0.8rem);
-}
+
 
 .song-card h3 {
   font-size: clamp(0.75rem, 1.8vh + 1vw, 1.15rem);

@@ -1,22 +1,174 @@
 .catalog-notice {
+  --accent: var(--color-principal);
   position: fixed;
-  z-index: 1100;
-  bottom: calc(2.8rem + env(safe-area-inset-bottom, 0px));
-  left: 50%;
-  transform: translateX(-50%);
+  z-index: var(--z-modal);
+  inset-inline: 0;
+  margin-inline: auto;
+  bottom: max(14px, env(safe-area-inset-bottom));
   width: max-content;
-  max-width: min(30rem, 90vw);
-  padding: .85rem 1.15rem;
-  border-radius: 1rem;
-  background: rgba(35, 24, 40, .97);
+  max-width: min(90vw, 36em);
+  display: flex;
+  align-items: center;
+  gap: .8em;
+  padding: .8em 1.2em;
   color: #fff;
-  border: 1px solid rgba(255,255,255,.18);
-  box-shadow: 0 8px 28px rgba(0,0,0,.3);
-  font-size: clamp(.85rem,1.1vw,1rem);
-  line-height: 1.4;
+  font: 600 clamp(13px, 1.55vmin, 27px)/1.35 var(--font-body);
   text-align: center;
-  pointer-events: none;
+  text-wrap: balance;
+  border-radius: 1.4em;
+  background: color-mix(in srgb, var(--accent) 9%, #17111eee);
+  border: 1px solid color-mix(in srgb, var(--accent) 56%, transparent);
+  box-shadow: 0 5px 24px #0005;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
 }
-@media (max-height: 440px) {
-  .catalog-notice { bottom: 1.5rem; padding: .55rem .9rem; }
+.catalog-notice.round-notice {
+  --accent: var(--color-save);
+  position: relative;
+  inset: auto;
+  flex: none;
+  margin: 4px auto;
+  padding: .48em 1em;
+  border-radius: 1em;
+  color: var(--accent);
+  z-index: var(--z-raised);
+}
+.round-notice[data-mode=eliminate] { --accent: var(--color-eliminate); }
+.catalog-notice:not(.update-notice) { pointer-events: none; }
+.connection-notice { --accent: var(--color-eliminate); }
+.connection-notice .wait-wave { margin: 0; width: 3.2em; font-size: 1.3em; color: var(--accent); }
+.update-notice { padding: 4px 5px 4px 1em; }
+.game-dialog {
+  --accent: var(--color-principal);
+  --pad: clamp(16px, 3.4vmin, 64px);
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  width: min(92vw, clamp(400px, 48vmin, 920px));
+  max-width: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 20px);
+  max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 20px);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 8%, #201926ed), #191520ed);
+  box-shadow: 0 16px 64px #0007;
+  color: white;
+  border-radius: clamp(20px, 2.6vmin, 42px);
+  overscroll-behavior: contain;
+}
+.game-dialog::backdrop {
+  background: #09060eb0;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.game-dialog--danger { --accent: var(--color-eliminate); }
+.game-panel {
+  padding: var(--pad);
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: clamp(12px, 2.2vmin, 40px);
+  text-align: center;
+}
+.game-panel h2 {
+  margin: 0;
+  font: 400 clamp(27px, 4.3vmin, 84px)/1.1 var(--font-title);
+  color: white;
+  text-transform: uppercase;
+  text-shadow: 0 0 .5em #ffffff67;
+}
+.game-panel p, .game-panel textarea {
+  margin: 0;
+  font: 600 clamp(15px, 1.8vmin, 34px)/1.45 var(--font-body);
+  color: #eee5f4;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.game-panel textarea {
+  width: 100%;
+  resize: none;
+  padding: .75em;
+  background: #0003;
+  border: 1px solid #ffffff38;
+  border-radius: 12px;
+  font-size: max(16px, 1.7vmin);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.game-actions { display: grid; grid-template-columns: 1fr 1fr; gap: .75em; }
+.game-actions button, .game-panel > button:not(.avatar-close), .update-notice button {
+  color: var(--accent);
+  border: 1px solid currentColor;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: clamp(14px, 1.8vmin, 30px);
+  font: 800 clamp(13px, 1.65vmin, 30px)/1.2 var(--font-bold);
+  text-transform: uppercase;
+  padding: .7em;
+  min-height: max(44px, 3em);
+  cursor: pointer;
+  transition: background .18s, box-shadow .18s;
+}
+.game-actions button:first-child { color: #fff; }
+.update-notice button { font-size: .9em; }
+.game-dialog--avatars { width: min(94vw, 78dvh, 1380px); }
+.game-dialog--avatars h2 { padding-inline: 30px; }
+.avatar-close {
+  position: absolute;
+  top: calc(var(--pad) - 6px);
+  right: calc(var(--pad) - 10px);
+  border: 0;
+  border-radius: 50%;
+  color: white;
+  background: #ffffff10;
+  width: max(40px, 4.5vmin);
+  aspect-ratio: 1;
+  font: 400 max(24px, 3vmin)/1 var(--font-body);
+  cursor: pointer;
+}
+.avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0,1fr));
+  gap: clamp(8px, 1.5vmin, 28px);
+}
+.avatar-option { width: 100%; min-width: 0; }
+@media (min-aspect-ratio: 3/2) {
+  .game-dialog--avatars { width: min(93vw, 155dvh, 2750px); }
+  .avatar-grid { grid-template-columns: repeat(8, minmax(0,1fr)); }
+}
+@media (hover: hover) {
+  .game-actions button:hover, .game-panel > button:hover, .update-notice button:hover {
+    background: color-mix(in srgb, currentColor 20%, transparent);
+    box-shadow: 0 0 16px color-mix(in srgb, currentColor 22%, transparent);
+  }
+  .avatar-option:hover { transform: scale(1.05); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .game-dialog[open], .catalog-notice { animation: modalPanelIn .2s var(--ease-out); }
+  .game-dialog::backdrop { animation: modalBackdropIn .18s ease-out; }
+}
+
+/* La actualización permanece disponible sin cubrir los controles. */
+.catalog-notice.update-notice {
+  position: relative;
+  inset: auto;
+  flex: none;
+  order: 1;
+  margin-bottom: max(6px, env(safe-area-inset-bottom));
+}
+.update-notice:has(~ .room-corner) {
+  margin-bottom: 0;
+}
+.update-notice ~ .room-corner + .container {
+  margin-bottom: 6px;
+}
+@media (max-width: 919px) {
+  .update-notice:has(~ .room-corner) {
+    margin-bottom: calc(var(--tap) + max(18px, env(safe-area-inset-bottom)) + 8px);
+  }
+}
+@media (max-height: 420px) {
+  .game-dialog--copy { width: min(92vw, 590px); }
+  .game-dialog--copy .game-panel { padding: 10px 16px; gap: 8px; }
+  .game-dialog--copy textarea { padding: .45em; max-height: 33dvh; }
+  .connection-notice { bottom: max(4px, env(safe-area-inset-bottom)); padding-block: .5em; }
+  .avatar-option__check { width: 17px; height: 17px; right: 1px; bottom: 1px; }
+  .game-dialog--avatars { width: min(94vw, max(460px, 155dvh)); }
 }

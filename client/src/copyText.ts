@@ -19,6 +19,5 @@ export async function copyText(text:string){
     field.remove();
     if(previous instanceof HTMLElement)previous.focus({preventScroll:true});
   }
-  window.prompt('Mantén pulsado el texto para copiarlo',text);
   return false;
 }

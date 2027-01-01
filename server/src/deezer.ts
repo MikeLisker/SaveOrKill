@@ -259,6 +259,7 @@ export const yearPlaylistMap: Record<number, string> = {
   2023: '15051331663',
   2024: '15051346563',
   2025: '15051365383',
+  2026: '16200684123',
 };
 
 const GENRE_TOP = 25;

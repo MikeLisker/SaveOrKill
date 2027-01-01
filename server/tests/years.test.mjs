@@ -5,7 +5,7 @@ import {songKey,validVersion} from '../dist/songRules.js';
 import {yearPlaylistMap} from '../dist/deezer.js';
 
 test('Cada año contiene 100 temas distintos con referencias, sin audio',()=>{
-  for(let year=1960;year<=2025;year++){
+  for(let year=1960;year<=2026;year++){
     const rows=JSON.parse(readFileSync(new URL('../data/years/'+year+'.json',import.meta.url),'utf8'));
     assert.equal(rows.length,100,String(year));
     assert.equal(new Set(rows.map(songKey)).size,100,String(year));

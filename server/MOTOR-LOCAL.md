@@ -44,7 +44,7 @@ npm run qa:music -- audit
 node --test tests/years.test.mjs
 ```
 
-Sin --refresh se omiten los años completos. El generador conserva como base ListasDeezer.csv y busca coincidencias en dos listas para los añadidos. Guarda referencias en data/years, sin modificar las playlists externas. Revisa las diferencias antes de aceptar una regeneración. El año identifica la lista de éxitos, que puede diferir de la fecha original de lanzamiento. La década de 2020 llega hasta 2025.
+Sin --refresh se omiten los años completos. El generador conserva como base ListasDeezer.csv y busca coincidencias en dos listas para los añadidos. Guarda referencias en data/years, sin modificar las playlists externas. Revisa las diferencias antes de aceptar una regeneración. El año identifica la lista de éxitos, que puede diferir de la fecha original de lanzamiento. La década de 2020 llega hasta 2026.
 
 Para probar el juego solo en este equipo, compila también client sin VITE_SERVER_URL externo. En PowerShell desde server ejecuta lo siguiente.
 

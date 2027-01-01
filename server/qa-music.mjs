@@ -7,7 +7,7 @@ import axios from 'axios';
 const [mode='audit',value='rock',repeat='1',rounds='3',size='3']=process.argv.slice(2);
 if(mode==='audit'){
   let total=0,older=0,same=0,unknown=0;
-  for(let y=1960;y<=2025;y++){
+  for(let y=1960;y<=2026;y++){
     const file=new URL('./data/years/'+y+'.json',import.meta.url);
     const rows=existsSync(file)?JSON.parse(readFileSync(file,'utf8')):[];
     if(rows.length<100) console.warn('Revisar',y,rows.length);

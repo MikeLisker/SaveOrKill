@@ -10,21 +10,22 @@ import type { Round, Player, Vote, GameMode } from '../types';
 
 const seconds = (ms:number) => (ms / 1000).toFixed(2).replace('.', ',') + ' s';
 
-function SoloTime({time, count}: {time:NonNullable<Vote['soloTime']>; count:number}) {
+function SoloTime({time, count, display}: {display:boolean; time:NonNullable<Vote['soloTime']>; count:number}) {
   const {ms,previousMs} = time;
   const delta = previousMs === undefined ? null : Math.round(ms/10) - Math.round(previousMs/10);
   return <div className="rr-solo-time">
-    <div>Tu tiempo<b>{seconds(ms)}</b></div>
+    <div>{display ? 'Tiempo de voto' : 'Tu tiempo'}<b>{seconds(ms)}</b></div>
     <div>{previousMs === undefined ? 'Canciones' : 'Media anterior'}
       <b>{previousMs === undefined ? count : seconds(previousMs)}</b>
     </div>
     <span>{delta === null ? 'Primera elección de la partida' :
-      delta === 0 ? 'Igualaste tu media' :
-      `Elegiste ${seconds(Math.abs(delta)*10)} más ${delta < 0 ? 'rápido' : 'lento'}`}</span>
+      delta === 0 ? (display ? 'Igualó su media' : 'Igualaste tu media') :
+      `${display ? 'Eligió' : 'Elegiste'} ${seconds(Math.abs(delta)*10)} más ${delta < 0 ? 'rápido' : 'lento'}`}</span>
   </div>;
 }
 
 interface VoteResultsProps {
+  display: boolean;
   mode: GameMode;
   round: Round;
   players: Player[];
@@ -36,7 +37,7 @@ interface VoteResultsProps {
   onEndGame?: () => void;
 }
 
-export default function VoteResults({ mode, round, votes, players, isHost, totalRounds, onNextRound, onEndGame }: VoteResultsProps) {
+export default function VoteResults({ display, mode, round, votes, players, isHost, totalRounds, onNextRound, onEndGame }: VoteResultsProps) {
   const [advancing,setAdvancing]=useState(false);
   useEffect(()=>{
     if(!advancing)return;
@@ -145,7 +146,7 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
   const hasNext = round.roundNumber < totalRounds;
   return (
     <section className="round-report" data-solo={solo}>
-      <RoundLabel round={round} total={totalRounds} period={round.yearLabel ? 'Año ' + round.yearLabel : undefined} results tied={tied} />
+      <RoundLabel round={round} total={totalRounds} period={round.yearLabel ? 'Año ' + round.yearLabel : undefined} tied={tied} />
       {songsWithVotes.length ? (
         <div className="rr-board" data-count={songsWithVotes.length} data-single={songsWithVotes.length === 1} data-tie={tied}>
           {songsWithVotes.map(({song,voters},index) => {
@@ -168,7 +169,7 @@ export default function VoteResults({ mode, round, votes, players, isHost, total
                   </div>
                   <div className="rr-track"><div ref={el=>{barRefs.current[song.id]=el;}} /></div>
                 </div>
-                {solo && votes[0].soloTime ? <SoloTime time={votes[0].soloTime} count={round.songs.length}/> :
+                {solo && votes[0].soloTime ? <SoloTime display={display} time={votes[0].soloTime} count={round.songs.length}/> :
                 <div className="rr-count"><b>{count}</b><span>{count===1?'voto':'votos'} · {Math.round(count*100/votes.length)}%</span></div>}
               </article>
             );

@@ -36,11 +36,12 @@ test('reintenta error y búsqueda vacía, combina, deduplica y reutiliza sin rep
   // Usar timers reales para las consultas y cancelar sólo la caducidad de la sala.
   const room = createRoom('A','user',1);
   t.mock.timers.reset();
-  let search=0, calls=0;
+  let search=0, calls=0, concerts=0;
   const track = id => ({id, album:{id:10}, artist:{name:'Test'},title:'Song '+id,preview:'https://cdnt-preview.dzcdn.net/fake'});
   t.mock.method(axios,'get',async (path,{params})=>{
     if(path.includes('/track/')) return {data:track(Number(path.split('/').at(-1)))};
     if(path.endsWith('/album/10'))return {data:{genres:{data:[{name:'Pop'}]}}};
+    if(path.endsWith('/search')){concerts++;return {data:{data:[]}}}
     calls++;
     if(path.endsWith('/search/artist')){
       search++;
@@ -64,6 +65,7 @@ test('reintenta error y búsqueda vacía, combina, deduplica y reutiliza sin rep
     resetGame(room.id);
   }
   assert.equal(calls,6);
+  assert.equal(concerts,2); // live y en vivo, una vez por catálogo incompleto
   assert.equal(search,3);
   assert.equal(await startGame(room.id,{...config,songsPerRound:6}),false);
   assert.equal(room.isGameStarted,false);

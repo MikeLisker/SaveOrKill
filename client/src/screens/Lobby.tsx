@@ -1,3 +1,4 @@
+import {QRCodeSVG} from 'qrcode.react';
 import AvatarPicker from '../components/AvatarPicker';
 import type { Room } from '../types';
 import { Users, Copy, Edit2, Crown, Play, Loader, Wand2 } from 'lucide-react';
@@ -11,6 +12,7 @@ interface LobbyProps {
   onStartGame: () => void;
 }
 
+import {ManualCopy} from '../components/GameDialog';
 import {copyText} from '../copyText';
 
 export default function Lobby({ myId, room, isHost, onStartGame }: LobbyProps) {
@@ -22,9 +24,10 @@ export default function Lobby({ myId, room, isHost, onStartGame }: LobbyProps) {
 
   // El enlace cambia con el archivo compilado para evitar HTML antiguo en caché.
   const build = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.src.match(/index-([\w-]+)\.js/)?.[1];
+  const display=!!room.displayId && isHost;
   const invitation = 'Save or Kill es un juego de salvar o eliminar canciones. ¡Juguemos!\n' + window.location.origin + '?room=' + room.id + (build ? '&v=' + build : '');
   React.useEffect(() => {
-    if (copyState === 'idle') return;
+    if (copyState !== 'copied') return;
     const timeout = window.setTimeout(() => setCopyState('idle'), 2000);
     return () => window.clearTimeout(timeout);
   }, [copyState]);
@@ -39,7 +42,8 @@ export default function Lobby({ myId, room, isHost, onStartGame }: LobbyProps) {
   };
 
   return (
-    <div className="screen-container lobby">
+    <div className="screen-container lobby" data-display={display}>
+      {copyState === 'failed' && <ManualCopy text={invitation} onClose={() => setCopyState('idle')} />}
       {editing && me && (
         <AvatarPicker selectedAvatar={me.avatar} onClose={() => setEditing(false)}
           onSelect={avatar => {
@@ -49,6 +53,8 @@ export default function Lobby({ myId, room, isHost, onStartGame }: LobbyProps) {
       )}
       <section className="lobby-players">
         <h2><Users color="var(--color-principal)" /> Jugadores <span>({room.players.length})</span></h2>
+        {display && !room.players.length && <p className="empty-display">Escanea el código QR con tu celular para unirte.</p>}
+        {room.displayId && !display && <p className="empty-display">Escucha en la pantalla principal y vota aquí.</p>}
         <div className="players-grid" data-count={room.players.length}>
           {room.players.map((player) => (
             <div 
@@ -77,6 +83,7 @@ export default function Lobby({ myId, room, isHost, onStartGame }: LobbyProps) {
         </div>
       </section>
       <section className="lobby-panel">
+        {display && <QRCodeSVG className="room-qr" size={240} marginSize={4} level="M" value={invitation.split('\n')[1]} title="Escanea para unirte a la sala"/>}
         <p>SALA DE JUEGO</p>
         <h1>{room.id}</h1>
         <button
@@ -86,7 +93,7 @@ export default function Lobby({ myId, room, isHost, onStartGame }: LobbyProps) {
           className={`btn ${copied ? 'btn--save' : 'btn--secondary'} btn--sm`}
           style={{ width: 'auto' }}
         >
-          {copied ? 'Mensaje copiado' : copyState === 'failed' ? 'Copiar enlace' : <><Copy size={16} /> Copiar enlace</>}
+          {copied ? 'Mensaje copiado' : <><Copy size={16} /> Copiar enlace</>}
         </button>
         {isHost ? (
           <div className="lobby-actions">
@@ -100,7 +107,7 @@ export default function Lobby({ myId, room, isHost, onStartGame }: LobbyProps) {
             >
               <Play size={24} fill="currentColor" /> CONFIGURAR PARTIDA
             </button>
-            {/* Acción secundaria: contorno neutro, no compite con la anterior */}
+            {!room.displayId &&
             <button
               type="button"
               className="btn btn--secondary btn--block"
@@ -108,7 +115,7 @@ export default function Lobby({ myId, room, isHost, onStartGame }: LobbyProps) {
               aria-pressed={transferringHost}
             >
               <Wand2 size={20} /> {transferringHost ? 'CANCELAR' : 'CEDER ANFITRIÓN'}
-            </button>
+            </button>}
           </div>
         ) : (
           <div className="card" style={{ background: 'rgba(128, 22, 199, 0.1)', border: '1px solid var(--color-principal)' }}>

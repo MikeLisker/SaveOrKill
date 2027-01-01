@@ -6,11 +6,11 @@ import './Reactions.css';
 
 const choices=['😍','😂','😭','🤮','🤔'];
 const labels=['Me encanta','Risa','Lloro','Qué asco','Pensando'];
-type Props={roomId:string;roundNumber:number;screen:string;players:ReadonlyArray<{avatar:number}>};
+type Props={watchOnly?:boolean;roomId:string;roundNumber:number;screen:string;players:ReadonlyArray<{avatar:number}>};
 type Message=Omit<Props,"screen"|"players"> & {index:number;avatar:number};
 type Bubble={id:number;emoji:string;avatar:number;x:number;delay:number};
 
-export default function Reactions({roomId,roundNumber,screen,players}:Props){
+export default function Reactions({watchOnly,roomId,roundNumber,screen,players}:Props){
   const [open,setOpen]=useState(false);
   const [items,setItems]=useState<Bubble[]>([]);
   const last=useRef(-Infinity);
@@ -112,7 +112,7 @@ export default function Reactions({roomId,roundNumber,screen,players}:Props){
         {b.emoji}<img decoding="async" src={'/Avatares/reactions/'+b.avatar+'.png'} alt=""/>
       </span>)}
     </div>
-    <div className="reaction-bar" data-open={open} ref={bar}>
+    {!watchOnly && <div className="reaction-bar" data-open={open} ref={bar}>
       <div className="reaction-options" data-open={open} aria-hidden={!open} role="group" aria-label="Reacciones">
         {choices.map((emoji,i)=><button type="button" key={i} disabled={!open} aria-label={labels[i]} onClick={()=>send(i)}>{emoji}</button>)}
       </div>
@@ -120,6 +120,6 @@ export default function Reactions({roomId,roundNumber,screen,players}:Props){
         aria-label={open?'Cerrar reacciones':'Enviar reacción'} onClick={()=>setOpen(v=>!v)}>
         {open?<X size={22}/>:<Smile size={22}/>}
       </button>
-    </div>
+    </div>}
   </div>,document.body);
 }

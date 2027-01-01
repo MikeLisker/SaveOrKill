@@ -14,7 +14,7 @@ for(const {date,data} of charts){
   }
 }
 const output={},counts={manual:0,matched:0,conflict:0,pending:0};
-for(let year=1960;year<=2025;year++){
+for(let year=1960;year<=2026;year++){
   const tracks=JSON.parse(readFileSync(new URL('./data/years/'+year+'.json',import.meta.url)));
   for(const t of tracks){
     const key=songKey(t);

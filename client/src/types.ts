@@ -57,6 +57,9 @@ export interface Round {
 }
 
 export interface Room {
+  displayId?: string;
+  displayPaused?: boolean;
+  displayClip?: { index:number; position:number; roundNumber:number };
   id: string;
   players: Player[];
   gameConfig: GameConfig | null;

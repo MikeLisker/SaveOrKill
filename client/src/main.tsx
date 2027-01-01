@@ -3,6 +3,8 @@ import ReactDOM from 'react-dom/client'
 import App from './App.tsx'
 import './App.css'
 import './responsive.css'
+import './catalogNotice.css'
+import './screens/GameFinished.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

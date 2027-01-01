@@ -1,0 +1,35 @@
+.configurator.v2.host-choice .rule {
+  padding-inline: 4px;
+  font-size: clamp(22px,min(6.25vw,6dvh),60px);
+  line-height: 1.05;
+  text-transform: uppercase;
+}
+.host-choice .rule svg {
+  width: min(17vw,12dvh,116px);
+  height: min(17vw,12dvh,116px);
+  stroke-width: 1.8;
+}
+.host-choice .rule span {
+  display:grid;
+  align-content:center;
+  min-height:2.1em;
+  text-wrap:balance;
+}
+.configurator.v2.host-choice p {
+  width:min(100%,52ch);
+  margin-inline:auto;
+  min-height:2.9em;
+}
+@media (max-height:440px) and (orientation:landscape) {
+  .configurator.v2.host-choice .rule {padding-block:4px;gap:4px;font-size:clamp(17px,3vw,24px)}
+  .host-choice .rule svg {height:10dvh}
+  .configurator.v2.host-choice p {width:100%;min-height:0}
+}
+.empty-display {font:600 clamp(14px,2vmin,24px)/1.45 var(--font-body);color:#e4dae9;text-wrap:balance}
+.empty-display {margin:1em auto; max-width:32ch}
+.lobby .room-qr {width:min(31vmin,100%,390px);height:auto;aspect-ratio:1;border-radius:6%}
+@media (orientation:landscape) and (max-height:510px){
+  .lobby[data-display=true] .lobby-panel {display:grid;grid-template-columns:auto 1fr;align-items:center}
+  .lobby[data-display=true] .room-qr {grid-row:span 3}
+  .lobby[data-display=true] .lobby-actions {grid-column:1/-1}
+}

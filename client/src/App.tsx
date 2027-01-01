@@ -1,6 +1,7 @@
 import Reactions from './components/Reactions';
 import {rememberSelection,recentSelections} from './recentSelections';
-import './catalogNotice.css';
+import GameDialog from './components/GameDialog';
+import PreviewBars from './components/PreviewBars';
 import { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react';
 import ServerWait from './screens/ServerWait';
 import { SERVER_URL, socket } from './socket';
@@ -10,7 +11,7 @@ import Header, { RoundHeading } from './components/Header';
 import Home from './screens/Home';
 import EnterName from './screens/EnterName';
 import Lobby from './screens/Lobby';
-import Configure from './screens/Configure';
+import Configure, {type SetupDraft} from './screens/Configure';
 import {setVisualMode} from './background/visualState';
 import GamePlay from './screens/GamePlay';
 import { primeAudio } from './previewAudio';
@@ -18,10 +19,12 @@ import VoteResults from './screens/VoteResults';
 import GameFinished, { type Highlight, type GameStats } from './screens/GameFinished';
 import RoomCode from './components/RoomCode';
 import LoadingScreen from './screens/LoadingScreen';
+import HostChoice from './screens/HostChoice';
 import WaitingForRound from './screens/WaitingForRound';
 
 type Screen = 
   | 'home'
+  | 'host-choice'
   | 'enter-name'
   | 'lobby'
   | 'game-mode-select'
@@ -38,6 +41,7 @@ interface RoundClock {
 }
 // El historial pertenece a esta entrada de la pestaña. La clave nunca viaja en el enlace.
 const initialLobby = window.history.state?.sokLobby;
+const initialSetup: SetupDraft | undefined = window.history.state?.sokSetup;
 const seatKeys = new Map<string,string>();
 function seatKey(roomId: string) {
   try { return seatKeys.get(roomId) ?? sessionStorage.getItem('seat-' + roomId) ?? undefined; }
@@ -45,6 +49,12 @@ function seatKey(roomId: string) {
 }
 
 type Snapshot = Room & {stats?: GameStats; gameEnded?: boolean; highlight?: Highlight | null; results?: boolean; clock?: RoundClock};
+
+// La pantalla controla la sala, pero nunca se incorpora a la lista de votantes.
+function participant(room:Room, id?:string) {
+  if (id && room.displayId===id) return {id,name:'Pantalla principal',isHost:true,avatar:0};
+  return room.players.find(p=>p.id===id);
+}
 
 function App() {
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -57,6 +67,8 @@ function App() {
   const [pendingRoomId, setPendingRoomId] = useState<string | null>(null);
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [gameConfig, setGameConfig] = useState<Partial<GameConfig>>({});
+  const [displayChoice,setDisplayChoice]=useState(false);
+  const [playTitle, setPlayTitle] = useState('Escucha las canciones');
   const [setupStep,setSetupStep]=useState(0);
   const [setupMode,setSetupMode]=useState<GameConfig['mode']>('save');
   const [currentRound, setCurrentRound] = useState<Round | null>(null);
@@ -93,6 +105,12 @@ function App() {
     };
   }, []);
   const [catalogNotice,setCatalogNotice]=useState('');
+  const [connectionNotice, setConnectionNotice] = useState(0);
+  useEffect(() => {
+    if (!connectionNotice) return;
+    const timer = window.setTimeout(() => setConnectionNotice(0), 5500);
+    return () => window.clearTimeout(timer);
+  }, [connectionNotice]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [isConnected, setIsConnected] = useState(socket.connected);
@@ -135,21 +153,44 @@ function App() {
     };
   }, [starting, directEntry]);
 
+  const [draft, saveDraft] = useState<SetupDraft>();
+  const [recovering, setRecovering] = useState(() => !!initialLobby && !!seatKey(initialLobby.roomId));
+  const [showRecovery, setShowRecovery] = useState(false);
+  useEffect(() => {
+    if (!recovering) return;
+    const timer = window.setTimeout(() => setShowRecovery(true), 1000);
+    return () => { clearTimeout(timer); setShowRecovery(false); };
+  }, [recovering]);
+
+  // Si el transporte vuelve pero la sala no contesta, repetir la identificación.
+  useEffect(() => {
+    if (!recovering || !isConnected) return;
+    const timer = window.setTimeout(() => {
+      if (membership.current && socket.connected && membership.current.playerId !== socket.id) {
+        socket.disconnect().connect();
+      }
+    }, 10000);
+    return () => clearTimeout(timer);
+  }, [recovering, isConnected]);
+
   const [myId, setMyId] = useState(socket.id);
   const membership = useRef<{ roomId:string; playerId:string; playerName:string; playerAvatar:number } | null>(null);
   const rememberPlayer = (state: Room) => {
-    const me = state.players.find(p => p.id === socket.id);
-    if (me) setMyId(me.id);
+    const me = participant(state,socket.id);
+    if (me) { setMyId(me.id); setRecovering(false); }
     if (me) membership.current = {roomId:state.id, playerId:me.id, playerName:me.name, playerAvatar:me.avatar};
   };
 
   useEffect(() => {
     if (!room || !membership.current) return;
-    const me = room.players.find(p => p.id === membership.current?.playerId);
-    const lobby = currentScreen === 'lobby' && me?.isHost
+    const me = participant(room,membership.current?.playerId);
+    if (!me) return;
+    const configuring = currentScreen === 'game-mode-select' && me.isHost;
+    const active = ['gameplay','vote-results','waiting-for-round','game-finished','loading'].includes(currentScreen);
+    const seat = active || configuring || (currentScreen === 'lobby' && me.isHost)
       ? {...membership.current,playerAvatar:me.avatar} : null;
-    window.history.replaceState({...window.history.state,sokLobby:lobby}, '');
-  },[room,currentScreen]);
+    window.history.replaceState({...window.history.state,sokLobby:seat,sokSetup:configuring ? draft : null}, '');
+  },[room,currentScreen,draft]);
 
   const waitingForRoomRef = useRef<number | null>(null);
 
@@ -161,7 +202,7 @@ function App() {
    * navegamos hacia atrás DENTRO del juego y volvemos a poner el centinela.
    * Sin esto, "atrás" sacaba al jugador de la web y lo echaba de la partida.
    */
-  const sentinelArmedRef = useRef(false);
+  const sentinelArmedRef = useRef(!!window.history.state?.sokSentinel);
 
   const armSentinel = () => {
     if (!sentinelArmedRef.current) {
@@ -200,7 +241,9 @@ function App() {
 
   // Manejar salida del lobby
   const handleLobbyBack = () => {
-    window.history.replaceState({...window.history.state,sokLobby:null}, '');
+    setRecovering(false);
+    saveDraft(undefined);
+    window.history.replaceState({...window.history.state,sokLobby:null,sokSetup:null}, '');
     if (room) {
       socket.emit('leave-room', { roomId: room.id });
       setRoom(null);
@@ -209,14 +252,15 @@ function App() {
       setVotes([]);
     }
     
-    // Volver al inicio
+    const returnToChoice = currentScreen==='lobby' && room?.displayId===myId && !!myId;
     requestedRoom.current = null;
     membership.current = null;
     setPendingRoomId(null);
     setIsReconnecting(false);
     roundEndedRef.current = true;
-    setCurrentScreen('home');
-    setScreenHistory(['home']);
+    setDisplayChoice(returnToChoice);
+    setCurrentScreen(returnToChoice ? 'host-choice' : 'home');
+    setScreenHistory(returnToChoice ? ['home','host-choice'] : ['home']);
   };
 
   /**
@@ -240,12 +284,13 @@ function App() {
    * cada navegación — se "adaptaba" pantalla a pantalla en vez de quedarse
    * fijo desde el primer render.
    */
+  const display = !!room?.displayId && room.displayId===myId;
   const getHeaderBack = (): (() => void) | undefined => {
     switch (currentScreen) {
       case 'home':
         return undefined;
       case 'lobby':
-        return handleLobbyBack;
+        return display && room?.players.length ? confirmLeaveGame : handleLobbyBack;
       case 'loading':
       case 'gameplay':
       case 'vote-results':
@@ -260,6 +305,7 @@ function App() {
   // Qué debe hacer "atrás" en la pantalla actual.
   // Devuelve true si consumimos el evento (no salimos de la web).
   const handleBrowserBack = (): boolean => {
+    if (recovering) return true;
     switch (currentScreen) {
       // En el inicio sí dejamos salir del sitio.
       case 'home':
@@ -267,7 +313,8 @@ function App() {
 
       // Salir del lobby implica abandonar la sala.
       case 'lobby':
-        handleLobbyBack();
+        if (display && room?.players.length) confirmLeaveGame();
+        else handleLobbyBack();
         return true;
 
       // Con la partida en marcha, "atrás" no debe echar al jugador.
@@ -309,9 +356,12 @@ function App() {
       if (previous && socket.id !== previous.playerId) {
         socket.emit('reconnect-room', { ...previous, key:seatKey(previous.roomId) });
       }
-      setErrorMessage((prev) => (prev && prev.includes('servidor') ? null : prev));
+      setConnectionNotice(0);
     };
-    const onDisconnect = () => setIsConnected(false);
+    const onDisconnect = () => {
+      setIsConnected(false);
+      if (membership.current) setRecovering(true);
+    };
     const onConnectError = () => setIsConnected(false);
 
     socket.on('connect', onConnect);
@@ -367,11 +417,25 @@ function App() {
     };
     socket.on('seat', saveSeat);
     const enterLobby = (updatedRoom: Room) => {
+      const sameRoom = membership.current?.roomId === updatedRoom.id;
+      const host = participant(updatedRoom,socket.id)?.isHost;
       clearRoomWait();
       requestedRoom.current = null;
       setErrorMessage(null);
       rememberPlayer(updatedRoom);
       setRoom(updatedRoom);
+      if (sameRoom && host) {
+        if (screenRef.current === 'game-mode-select') return;
+        if (screenRef.current === 'home' && initialSetup && initialLobby?.roomId === updatedRoom.id) {
+          saveDraft(initialSetup);
+          setSetupStep(initialSetup.step);
+          setSetupMode(initialSetup.mode);
+          setCurrentScreen('game-mode-select');
+          setScreenHistory(['home','lobby','game-mode-select']);
+          return;
+        }
+      }
+      saveDraft(undefined);
       setCurrentScreen('lobby');
       setScreenHistory(['home','lobby']);
     };
@@ -404,12 +468,36 @@ function App() {
       });
     };
     // Los listeners están montados antes de recibir la primera ronda.
+    socket.on('display-clip', (clip:Room['displayClip']) => {
+      setRoom(prev=>prev?.displayId ? {...prev,displayClip:clip} : prev);
+    });
+    socket.on('display-paused',()=>{
+      setRoom(prev=>prev && {...prev,displayPaused:true});
+    });
+    socket.on('display-resumed',({id,clock}:{id:string;clock?:RoundClock})=>{
+      setRoom(prev=>prev && {...prev,displayId:id,displayPaused:false});
+      if(clock) updateClock(clock);
+    });
+    socket.on('display-closed',(reason?:string)=>{
+      if(!membership.current) return;
+      membership.current=null;
+      setRecovering(false);
+      setRoom(null);
+      setCurrentRound(null);
+      setShowLeaveConfirm(false);
+      setGameConfig({});
+      setVotes([]);
+      setCurrentScreen('home');
+      setScreenHistory(['home']);
+      window.history.replaceState({...window.history.state,sokLobby:null,sokSetup:null},'');
+      setErrorMessage(reason || 'La pantalla principal cerró la sala.');
+    });
     socket.on('previews-started', updateClock);
     socket.on('voting-started', updateClock);
 
     const restore = (state: Snapshot) => {
       if (membership.current?.roomId !== state.id && requestedRoom.current !== state.id) return;
-      if (!state.players.some(player => player.id === socket.id)) return;
+      if (!participant(state,socket.id)) return;
       requestedRoom.current = null;
       setErrorMessage(null);
       setIsReconnecting(false);
@@ -445,12 +533,12 @@ function App() {
       if (document.hidden) return;
       syncTimer = window.setTimeout(() => {
         const id = membership.current?.roomId;
-        if (id && screenRef.current === 'lobby') {
+        if (id && ['lobby','game-mode-select'].includes(screenRef.current)) {
           if (!socket.connected) { socket.connect(); return; }
           const previous = socket.id;
           socket.timeout(5000).emit('lobby-ping', (error:Error|null) => {
             if (error && !document.hidden && socket.connected && socket.id === previous &&
-                screenRef.current === 'lobby' && membership.current?.roomId === id) {
+                ['lobby','game-mode-select'].includes(screenRef.current) && membership.current?.roomId === id) {
               socket.disconnect().connect();
             }
           });
@@ -484,6 +572,7 @@ function App() {
       if(memory)rememberSelection(memory,round.roundNumber===1||selectionType==='year'||selectionType==='decade');
       setCatalogNotice('');
       updateClock(clock);
+      setRoom(prev=>prev?.displayId ? {...prev,displayClip:undefined} : prev);
       setCurrentRound(round);
       setTotalRounds(total);
       setFinishingLoad(round.roundNumber===1 && clock?.previewElapsed==null);
@@ -542,6 +631,14 @@ function App() {
 
     socket.on('game-reset', (updatedRoom: Room) => {
       enterLobby(updatedRoom);
+      setCatalogNotice('');
+      if (participant(updatedRoom, socket.id)?.isHost) {
+        saveDraft(undefined);
+        setSetupStep(0);
+        setSetupMode('save');
+        setScreenHistory(['home','lobby','game-mode-select']);
+        setCurrentScreen('game-mode-select');
+      }
       setStats(undefined);
       setHighlight(null);
       setGameConfig({});
@@ -552,8 +649,9 @@ function App() {
     socket.on('error', ({ message, canReconnect }: { message: string; canReconnect?: boolean }) => {
       clearRoomWait();
       if (membership.current && membership.current.playerId !== socket.id) {
+        setRecovering(false);
         membership.current = null;
-        window.history.replaceState({...window.history.state,sokLobby:null}, '');
+        window.history.replaceState({...window.history.state,sokLobby:null,sokSetup:null}, '');
         setRoom(null);
         setCurrentScreen('home');
         setScreenHistory(['home']);
@@ -564,6 +662,10 @@ function App() {
 
     return () => {
       clearRoomWait();
+      socket.off('display-clip');
+      socket.off('display-paused');
+      socket.off('display-resumed');
+      socket.off('display-closed');
       socket.off('room-created');
       socket.off('room-joined');
       socket.off('player-joined');
@@ -618,28 +720,43 @@ function App() {
     }
   }, []);
 
-  const isHost = room?.players.find(p => p.id === socket.id)?.isHost || false;
+  const silent = !!room?.displayId && !display;
+  const isHost = display || !!room?.players.find(p => p.id === socket.id)?.isHost;
 
   const renderScreen = () => {
+    if (recovering && currentScreen === 'home') return null;
     switch (currentScreen) {
       case 'home':
         return <Home onAction={(action, roomId) => {
           setIsReconnecting(!!roomId && !!seatKey(roomId));
           if (action === 'create') {
             setPendingRoomId(null);
-            navigateTo('enter-name');
+            setDisplayChoice(false);
+            navigateTo('host-choice');
           } else {
             setPendingRoomId(roomId || null);
             navigateTo('enter-name');
           }
         }} />;
 
+      case 'host-choice':
+        return <HostChoice display={displayChoice} setDisplay={setDisplayChoice} onSelect={principal=>{
+          if (!principal) return navigateTo('enter-name');
+          if (!socket.connected) {
+            socket.connect();
+            setConnectionNotice(Date.now());
+            return;
+          }
+          primeAudio(audioRef.current);
+          startRoomWait();
+          socket.emit('create-room',{display:true});
+        }}/>;
       case 'enter-name':
         return <EnterName
           isReconnect={isReconnecting}
           onSubmit={(name, avatar) => {
             if (!socket.connected) {
-              setErrorMessage("Aún no hay conexión con el servidor. Inténtalo de nuevo en unos segundos.");
+              setConnectionNotice(Date.now());
               socket.connect();
               return;
             }
@@ -660,12 +777,17 @@ function App() {
           myId={myId}
           room={room!}
           isHost={isHost}
-          onStartGame={() => {setSetupStep(0);setSetupMode('save');navigateTo('game-mode-select')}}
+          onStartGame={() => {saveDraft(undefined);setSetupStep(0);setSetupMode('save');navigateTo('game-mode-select')}}
         />;
 
       case 'game-mode-select':
-        return <Configure step={setupStep} setStep={setSetupStep} mode={setupMode} setMode={setSetupMode}
+        return <Configure draft={draft} saveDraft={saveDraft} step={setupStep} setStep={setSetupStep} mode={setupMode} setMode={setSetupMode}
           start={config=>{
+            if (recovering || !socket.connected) return;
+            if (display && !room?.players.length) {
+              setErrorMessage('Espera a que se una al menos un jugador.');
+              return;
+            }
             setGameConfig(config);
             setLoadingProgress(null);
             navigateTo('loading');
@@ -675,8 +797,11 @@ function App() {
         return <LoadingScreen mode={gameConfig.mode} progress={loadingProgress} />;
 
       case 'gameplay':
+        if (room?.displayPaused) return null;
         return <GamePlay key={currentRound!.roundNumber}
-          audioRef={audioRef} clock={clock}
+          audioRef={audioRef} clock={clock} onTitleChange={setPlayTitle}
+          display={display} silent={silent} displayClip={room?.displayClip}
+          interrupted={display && recovering}
           round={currentRound!}
           totalRounds={totalRounds}
           period={gameConfig.selectionType === 'year' && gameConfig.currentYear
@@ -693,7 +818,7 @@ function App() {
         />;
 
       case 'vote-results':
-        return <VoteResults
+        return <VoteResults display={display}
           mode={gameConfig.mode!}
           round={currentRound!}
           players={room!.players}
@@ -706,7 +831,7 @@ function App() {
         />;
 
       case 'game-finished':
-        return <GameFinished
+        return <GameFinished display={display}
           stats={stats}
           highlight={highlight}
           isHost={isHost}
@@ -727,7 +852,7 @@ function App() {
     }
   };
 
-  const headerBack = getHeaderBack();
+  const headerBack = recovering ? undefined : getHeaderBack();
   const loading=currentScreen==='loading'||finishing;
   const tinted=loading||currentScreen==='gameplay'||currentScreen==='vote-results';
   useEffect(()=>{
@@ -741,72 +866,58 @@ function App() {
       <Suspense fallback={null}><AudioReactiveBackground /></Suspense>
       <audio ref={audioRef} hidden preload="auto" />
       {directEntry && startup === "waiting" && !isConnected && <ServerWait />}
-      <Header onBack={headerBack} showBackButton={!!headerBack}>
-        {currentScreen==='game-mode-select' && (setupStep===0
-          ? <h1 className="round-heading"><span className="brand-rule"><img src="/Logo/Logo Save or Kill.svg" alt="Save or Kill" /></span></h1>
-          : <RoundHeading mode={setupMode}/>)}
+      {recovering && showRecovery && <ServerWait reconnecting />}
+      {room?.displayPaused && !recovering && <ServerWait waitingDisplay />}
+      <Header showVolume={!silent} onBack={headerBack} showBackButton={!!headerBack}>
+        {(currentScreen==='host-choice' || currentScreen==='game-mode-select') &&
+          <h1 className="round-heading"><span className="brand-rule"><img src="/Logo/Logo Save or Kill.svg" alt="Save or Kill" /></span></h1>}
+        {currentScreen==='game-finished' &&
+          <h1 className="round-heading final-title"><span>¡Juego terminado!</span></h1>}
         {tinted && gameConfig.mode &&
-          <RoundHeading mode={gameConfig.mode}/>}
+          <RoundHeading mode={gameConfig.mode} title={loading ? undefined : currentScreen==='vote-results' ? 'Resultados' : playTitle}/>}
       </Header>
-      {room && catalogNotice && <div className="catalog-notice" role="status">{catalogNotice}</div>}
-      {room && <RoomCode key={room.id} code={room.id} mode={gameConfig.mode}/>}
-      {room && currentRound && clock.preview!==null &&
-        ['gameplay','vote-results','game-finished'].includes(currentScreen) &&
-        <Reactions players={room.players} roomId={room.id} roundNumber={currentRound.roundNumber} screen={currentScreen}/>}
-      <div className="container" data-screen={finishing?'loading':currentScreen} data-finishing={finishing} data-intro={!finishing && currentScreen==='gameplay' && clock.preview===null} key={finishing?'loading':currentScreen}>
-        {updateAvailable && isConnected && ['home','enter-name','lobby','game-finished'].includes(currentScreen) && (
-          <button type="button" className="btn btn--primary" onClick={() => {
+      {!!connectionNotice && !isConnected && !room && (
+        <div className="catalog-notice connection-notice" role="status">
+          <span className="wait-wave"><PreviewBars/><PreviewBars/></span>
+          Sin conexión. Reintentando…
+        </div>
+      )}
+      {room && catalogNotice && <div className="catalog-notice round-notice" data-mode={gameConfig.mode} role="status">{catalogNotice}</div>}
+      {updateAvailable && isConnected && !catalogNotice && ['home','enter-name','lobby','game-finished'].includes(currentScreen) && (
+        <div className="catalog-notice update-notice">
+          Nueva versión
+          <button type="button" onClick={() => {
             const url = new URL(location.href);
             if (room) url.searchParams.set('room', room.id);
             url.searchParams.set('v', String(Date.now()));
             location.replace(url.href);
-          }}>Nueva versión · Actualizar</button>
-        )}
+          }}>Actualizar</button>
+        </div>
+      )}
+      {room && <RoomCode key={room.id} code={room.id} mode={gameConfig.mode}/>}
+      {room && currentRound && clock.preview!==null &&
+        ['gameplay','vote-results','game-finished'].includes(currentScreen) &&
+        <Reactions watchOnly={display} players={room.players} roomId={room.id} roundNumber={currentRound.roundNumber} screen={currentScreen}/>}
+      <div className="container" data-screen={finishing?'loading':currentScreen} data-finishing={finishing} data-intro={!finishing && currentScreen==='gameplay' && clock.preview===null} key={finishing?'loading':currentScreen}>
         {finishing?<LoadingScreen mode={gameConfig.mode} progress={{loaded:1,total:1}}/>:renderScreen()}
 
-        {showLeaveConfirm && (
-          <div className="modal-backdrop" role="presentation" onClick={() => setShowLeaveConfirm(false)}>
-            <div
-              className="modal modal--danger"
-              role="alertdialog"
-              aria-modal="true"
-              aria-labelledby="leave-modal-title"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <h3 id="leave-modal-title" className="modal__title">¿Salir de la partida?</h3>
-              <p className="modal__body">
-                Abandonarás la sala. Si eres el host, el resto de jugadores podría quedarse sin partida.
-              </p>
-              <div className="btn-row">
-                <button type="button" className="btn btn--secondary" onClick={() => setShowLeaveConfirm(false)}>
-                  Cancelar
-                </button>
-                <button type="button" className="btn btn--kill" onClick={leaveGameConfirmed}>
-                  Salir
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {errorMessage && (
-          <div className="modal-backdrop" role="presentation" onClick={() => setErrorMessage(null)}>
-            <div
-              className="modal modal--danger"
-              role="alertdialog"
-              aria-modal="true"
-              aria-labelledby="error-modal-title"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <h3 id="error-modal-title" className="modal__title">Error</h3>
-              <p className="modal__body">{errorMessage}</p>
-              <button type="button" className="btn btn--kill btn--block" onClick={() => setErrorMessage(null)}>
-                Aceptar
-              </button>
-            </div>
-          </div>
-        )}
       </div>
+      {showLeaveConfirm && !errorMessage && (
+        <GameDialog kind="danger" title="¿Salir de la partida?" onClose={() => setShowLeaveConfirm(false)}>
+          <p>{display ? 'Si sales, la sala se cerrará para todos.' :
+            isHost ? 'Si sales, los demás jugadores podrían quedarse sin partida.' : 'Vas a salir de esta sala.'}</p>
+          <div className="game-actions">
+            <button type="button" onClick={() => setShowLeaveConfirm(false)}>Cancelar</button>
+            <button type="button" className="danger-action" onClick={leaveGameConfirmed}>Salir</button>
+          </div>
+        </GameDialog>
+      )}
+      {errorMessage && (
+        <GameDialog kind="danger" title="Algo salió mal" onClose={() => setErrorMessage(null)}>
+          <p>{errorMessage}</p>
+          <button type="button" className="danger-action" onClick={() => setErrorMessage(null)}>Aceptar</button>
+        </GameDialog>
+      )}
     </>
   );
 }

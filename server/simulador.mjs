@@ -37,11 +37,11 @@ app.post('/run',express.json({limit:'2kb'}),async(req,res)=>{
   const {type,vs,mode,a,b,n,r}=req.body;
   const period=['year','decade'].includes(type),step=type==='year'?1:10;
   const valid=v=>typeof v==='string' && v.trim() && v.length<=100 &&
-    (period ? /^\d{4}$/.test(v)&&+v>=1960&&+v<=2025&&+v%step===0 :
+    (period ? /^\d{4}$/.test(v)&&+v>=1960&&+v<=2026&&+v%step===0 :
     type==='genre'?Object.hasOwn(GENRE_ARTISTS,v):type==='artist');
   if(!valid(a)||typeof vs!=='boolean'||(vs&&(!valid(b)||a.toLowerCase()===b.toLowerCase()||n!==2))||
     !Number.isInteger(n)||n<2||n>6||!Number.isInteger(r)||r<1||r>(n>=5?10:n>=3?15:20)||
-    (period&&!vs&&+a+step*(r-1)>2025)||!['save','eliminate'].includes(mode))return res.sendStatus(400);
+    (period&&!vs&&+a+step*(r-1)>2026)||!['save','eliminate'].includes(mode))return res.sendStatus(400);
   const config={mode,selectionType:vs?'versus':type,totalRounds:r,songsPerRound:n};
   if(vs)config.versusConfig={type,option1:a,option2:b};
   else if(period)config[type+'Range']={start:+a,end:+a+step*(r-1)};

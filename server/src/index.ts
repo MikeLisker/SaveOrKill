@@ -23,6 +23,7 @@ import * as spotify from './spotify.js';
 function serializeRoom(room: Room) {
   return {
     id: room.id,
+    displayId:room.displayId, displayPaused:room.displayPaused, displayClip:room.displayClip,
     players: room.players,
     gameConfig: room.gameConfig,
     currentRound: room.currentRound,
@@ -235,6 +236,7 @@ const finished = new WeakSet<Round>();
 
 function sendRound(room: Room, round: Round, event: 'game-started' | 'new-round') {
   const config = room.gameConfig!;
+  room.displayClip = undefined;
   const offset = round.roundNumber - 1;
   gameManager.clearWaitingPlayers(room.id);
   preloadSpotifyLinks(round.songs);
@@ -265,10 +267,52 @@ function checkVotes(room: Room) {
 
 // Una clave privada por pestaña permite recuperar la conexión antes de
 // que el servidor detecte el cierre del socket anterior.
-const lobbyReservations = new WeakMap<Room,NodeJS.Timeout>();
-const LOBBY_GRACE_MS = 3 * 60 * 1000;
+const hostReservations = new WeakMap<Room,NodeJS.Timeout>();
+const HOST_GRACE_MS = 3 * 60 * 1000;
 const seats = new WeakMap<Room, Map<string, string>>();
+const displayBreak = new WeakMap<Room,{at:number;timer:NodeJS.Timeout}>();
+function closeDisplay(room:Room) {
+  clearTimeout(displayBreak.get(room)?.timer);
+  displayBreak.delete(room);
+  clearRoundTimer(room.id);
+  io.to(room.id).emit('display-closed');
+  io.in(room.id).socketsLeave(room.id);
+  gameManager.closeDisplay(room);
+}
+function pauseDisplay(room:Room) {
+  if (displayBreak.has(room)) return;
+  room.displayPaused = true;
+  clearRoundTimer(room.id);
+  const timer=setTimeout(()=>{
+    if (gameManager.getRoom(room.id)===room && room.displayPaused) closeDisplay(room);
+  },HOST_GRACE_MS).unref();
+  displayBreak.set(room,{at:Date.now(),timer});
+  io.to(room.id).emit('display-paused');
+}
+function resumeDisplay(room:Room) {
+  const pause=displayBreak.get(room);
+  const round=room.currentRound;
+  if (pause) {
+    clearTimeout(pause.timer);
+    displayBreak.delete(room);
+    room.displayPaused=false;
+    if (round && !finished.has(round) && !highlights.has(room)) {
+      const now=Date.now();
+      for (const starts of [previewStart,votingStart]) {
+        const start=starts.get(round);
+        if (start!==undefined) starts.set(round,start+now-Math.max(start,pause.at));
+      }
+      const vote=votingStart.get(round);
+      if (vote!==undefined) {
+        roundTimers.set(room.id,setTimeout(()=>endRound(room.id),Math.max(0,VOTING_MS-(now-vote))));
+        checkVotes(room);
+      }
+    }
+  }
+  io.to(room.id).emit('display-resumed',{id:room.displayId,clock:round && roundClock(round)});
+}
 io.on('connection', (socket) => {
+  let ownDisplay: Room | undefined;
   function assignSeat(room: Room, previous?: string) {
     const keys = seats.get(room) ?? new Map<string,string>();
     const key = (previous && keys.get(previous)) || keys.get(socket.id) || randomUUID();
@@ -279,7 +323,8 @@ io.on('connection', (socket) => {
   }
   function hosted(roomId: string) {
     const room = gameManager.getRoom(roomId);
-    return room?.players.some(p => p.id === socket.id && p.isHost) ? room : undefined;
+    return room && (room.displayId ? room.displayId===socket.id && !room.displayPaused :
+      room.players.some(p => p.id === socket.id && p.isHost)) ? room : undefined;
   }
   // El HTML puede cambiar aunque el proceso del servidor siga activo.
   socket.on('check-client-version', async (version: string) => {
@@ -292,8 +337,11 @@ io.on('connection', (socket) => {
   });
   console.log('User connected:', socket.id);
 
-  socket.on('create-room', ({ playerName, playerAvatar }) => {
-    const room = gameManager.createRoom(playerName, socket.id, playerAvatar);
+  socket.on('create-room', ({ playerName, playerAvatar, display }) => {
+    if (ownDisplay && ownDisplay.displayId===socket.id && gameManager.getRoom(ownDisplay.id)===ownDisplay) return;
+    ownDisplay=undefined;
+    const room = gameManager.createRoom(playerName, socket.id, playerAvatar, display===true);
+    if(room.displayId) ownDisplay=room;
     socket.join(room.id);
     assignSeat(room);
     socket.emit('room-created', serializeRoom(room));
@@ -310,15 +358,39 @@ io.on('connection', (socket) => {
     if (typeof playerName !== 'string' || !playerName.trim()) return socket.emit('error', {message:'Escribe tu nombre.'});
     const keys = seats.get(room);
     const knownId = key && Array.from(keys ?? []).find(([,value]) => value === key)?.[0];
+    if (room.displayId && knownId===room.displayId && playerId===knownId) {
+      const old=room.displayId;
+      if (old!==socket.id) {
+        const previousDisplay=io.sockets.sockets.get(old);
+        previousDisplay?.leave(roomId);
+        previousDisplay?.emit('display-closed','La pantalla principal se abrió en otra pestaña.');
+      }
+      room.displayId=socket.id;
+      ownDisplay=room;
+      assignSeat(room,old);
+      resumeDisplay(room);
+      socket.join(roomId);
+      const round=room.currentRound;
+      if(!room.isGameStarted) socket.emit('room-joined',serializeRoom(room));
+      else socket.emit('room-rejoined',{...serializeRoom(room),clock:round && roundClock(round),
+        gameEnded:highlights.has(room),highlight:highlights.get(room),stats:highlights.has(room)?gameStats(room):undefined,
+        results:!!round && finished.has(round),host:true});
+      return;
+    }
+    if (ownDisplay && ownDisplay.displayId!==socket.id) ownDisplay=undefined;
+    if (ownDisplay || (room.displayId && knownId===room.displayId)) {
+      socket.emit('error',{message:'La pantalla principal ya está conectada. Usa otro dispositivo para jugar.'});
+      return;
+    }
     // Una pestaña duplicada puede copiar sessionStorage. Solo una reconexión
     // automática con el id y la clave correctos puede relevar un socket vivo.
     const active = room.players.find(p => p.id === socket.id ||
       (p.id === knownId && (playerId === knownId || !io.sockets.sockets.has(p.id))));
+    if (active?.isHost) {
+      clearTimeout(hostReservations.get(room));
+      hostReservations.delete(room);
+    }
     if (active && !room.isGameStarted) {
-      if (active.isHost) {
-        clearTimeout(lobbyReservations.get(room));
-        lobbyReservations.delete(room);
-      }
       const previous = active.id;
       if (previous !== socket.id) io.sockets.sockets.get(previous)?.leave(roomId);
       active.id = socket.id;
@@ -352,7 +424,7 @@ io.on('connection', (socket) => {
       } else {
         if (previous) absent?.delete(previous);
         room.players.push({id:socket.id, name, avatar:playerAvatar,
-          isHost: !room.players.some(p => p.isHost)});
+          isHost: !room.displayId && !room.players.some(p => p.isHost)});
       }
       const isHost = room.players.some(p => p.id === socket.id && p.isHost);
       assignSeat(room, previous);
@@ -362,7 +434,7 @@ io.on('connection', (socket) => {
       }
       socket.join(roomId);
       const round = room.currentRound;
-      if (round && !isHost && !highlights.has(room)) gameManager.addWaitingPlayer(roomId, socket.id);
+      if (round && !isHost && !(previous && finished.has(round)) && !highlights.has(room)) gameManager.addWaitingPlayer(roomId, socket.id);
       if (round && previous) {
         for (const vote of round.votes) if (vote.playerId === previous) vote.playerId = socket.id;
       }
@@ -396,6 +468,10 @@ io.on('connection', (socket) => {
   socket.on('start-game', async ({ roomId, config, recent }: { roomId: string; config: GameConfig; recent?:unknown }) => {
     const room = hosted(roomId);
     if (!room || room.isGameStarted || advancing.has(room)) return;
+    if(!room.players.length) {
+      socket.emit('game-error',{message:'Espera a que se una al menos un jugador.'});
+      return;
+    }
     resumeSelections(room,recent);
     resetHighlight(room);
     void prepareStory(room, config, () => {
@@ -442,7 +518,7 @@ io.on('connection', (socket) => {
   socket.on('sync-round', ({roomId}) => {
     const room = gameManager.getRoom(roomId);
     const round = room?.currentRound;
-    if (!room || !round || !room.players.some(p => p.id === socket.id)) return;
+    if (!room || !round || (room.displayId!==socket.id && !room.players.some(p => p.id === socket.id))) return;
     socket.emit('round-snapshot', {
       ...serializeRoom(room), clock: roundClock(round),
       gameEnded: highlights.has(room), highlight: highlights.get(room), stats: highlights.has(room) ? gameStats(room) : undefined, results: finished.has(round)
@@ -450,11 +526,22 @@ io.on('connection', (socket) => {
   });
 
   const allowReaction=reactionGate();
+  socket.on('display-clip',({roomId,index,position,roundNumber}={})=>{
+    const room=hosted(roomId);
+    const round=room?.currentRound;
+    if(!room?.displayId || !round || round.roundNumber!==roundNumber || !previewStart.has(round)
+       || votingStart.has(round) || !Number.isInteger(index) || index<0 || index>round.songs.length
+       || !Number.isFinite(position) || position<0 || position>60000) return;
+    const changed=room.displayClip?.index!==index;
+    room.displayClip={index,position,roundNumber};
+    if(changed) socket.to(room.id).emit('display-clip',room.displayClip);
+  });
+
   socket.on('reaction',message=>{
     if(typeof message?.roomId!=='string'||!socket.rooms.has(message.roomId))return;
     const room=gameManager.getRoom(message.roomId);
     const round=room?.currentRound;
-    if(!room||!round)return;
+    if(!room||!round||room.displayPaused||room.displayId===socket.id)return;
     const event=allowReaction(room,socket.id,message,previewStart.get(round));
     if(event)io.to(room.id).volatile.emit('reaction',event);
   });
@@ -488,7 +575,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('submit-vote', ({ roomId, songId }) => {
-    if (!roundTimers.has(roomId) || !gameManager.submitVote(roomId, socket.id, songId)) return;
+    if (gameManager.getRoom(roomId)?.displayId===socket.id || !roundTimers.has(roomId) || !gameManager.submitVote(roomId, socket.id, songId)) return;
     const room = gameManager.getRoom(roomId)!;
     const opened = votingStart.get(room.currentRound!);
     if (opened !== undefined) recordTime(room, socket.id, Date.now() - opened);
@@ -586,6 +673,11 @@ io.on('connection', (socket) => {
   });
 
   socket.on('leave-room', ({ roomId }) => {
+    if (ownDisplay && ownDisplay.id===roomId && ownDisplay.displayId===socket.id) {
+      closeDisplay(ownDisplay);
+      ownDisplay=undefined;
+      return;
+    }
     console.log(`Player ${socket.id} is leaving room ${roomId}`);
     const room = gameManager.getRoom(roomId);
     
@@ -602,7 +694,7 @@ io.on('connection', (socket) => {
         // Obtener sala actualizada
         const updatedRoom = gameManager.getRoom(roomId);
         
-        if (updatedRoom && updatedRoom.players.length > 0) {
+        if (updatedRoom && (updatedRoom.displayId || updatedRoom.players.length > 0)) {
           // Si el que se fue era host, notificar nuevo host
           checkVotes(updatedRoom);
           if (wasHost) {
@@ -636,7 +728,7 @@ io.on('connection', (socket) => {
     console.log(`Transferring host in room ${roomId} to player ${newHostId}`);
     
     if (!hosted(roomId)) return;
-    if (gameManager.getRoom(roomId)?.waitingPlayers?.has(newHostId)) return;
+    if (gameManager.getRoom(roomId)?.displayId || gameManager.getRoom(roomId)?.waitingPlayers?.has(newHostId)) return;
     const updatedRoom = gameManager.transferHost(roomId, newHostId);
     if (updatedRoom) {
       const newHostName = updatedRoom.players.find((p: any) => p.id === newHostId)?.name;
@@ -650,6 +742,10 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => {
     console.log('User disconnected:', socket.id);
     
+    if (ownDisplay?.displayId===socket.id && gameManager.getRoom(ownDisplay.id)===ownDisplay) {
+      pauseDisplay(ownDisplay);
+      return;
+    }
     const result = gameManager.findAndMarkPlayerDisconnected(socket.id);
     if (result) {
       const { roomId, room, playerName } = result;
@@ -657,17 +753,19 @@ io.on('connection', (socket) => {
         // Se conserva el asiento con su clave para que el enlace siga funcionando.
         const previous = socket.id;
         const timeout = setTimeout(() => {
-          if (lobbyReservations.get(room) !== timeout) return;
-          lobbyReservations.delete(room);
-          if (gameManager.getRoom(roomId) !== room || room.isGameStarted ||
+          if (hostReservations.get(room) !== timeout) return;
+          hostReservations.delete(room);
+          if (gameManager.getRoom(roomId) !== room ||
               !room.players.some(p => p.id === previous && p.isHost)) return;
           seats.get(room)?.delete(previous);
           gameManager.removePlayer(roomId, previous);
+          if (!room.players.length) clearRoundTimer(roomId);
+          else if (room.isGameStarted) checkVotes(room);
           if (room.players.length) io.to(roomId).emit('player-left', {
             room: serializeRoom(room), message: playerName + ' se ha desconectado'
           });
-        }, LOBBY_GRACE_MS).unref();
-        lobbyReservations.set(room, timeout);
+        }, HOST_GRACE_MS).unref();
+        hostReservations.set(room, timeout);
         return;
       }
       
@@ -680,7 +778,7 @@ io.on('connection', (socket) => {
           canReconnect: true
         });
         console.log(`Player ${playerName} disconnected from active game in room ${roomId}`);
-      } else if (room.players.length > 0) {
+      } else if (room.displayId || room.players.length > 0) {
         // Sin partida: notificar salida
         io.to(roomId).emit('player-left', {
           room: serializeRoom(room),

@@ -160,7 +160,7 @@ export default function Header({ children, onBack, showBackButton = true, showVo
 
       {/* Sonido: clic en el icono silencia. La barra de volumen aparece al
           pasar el ratón (escritorio) o al mantener pulsado (móvil). */}
-      {showVolume && (
+      {!showVolume ? <div ref={wrapperRef} aria-hidden="true" style={{width:"var(--tap)",flexShrink:0}} /> : (
         <div
           ref={wrapperRef}
           className="sound"
@@ -201,10 +201,11 @@ export default function Header({ children, onBack, showBackButton = true, showVo
   );
 }
 
-export function RoundHeading({ mode }: { mode: 'save' | 'eliminate' }) {
+export function RoundHeading({ mode, title }: { mode: 'save' | 'eliminate'; title?: string }) {
+  const label = title ?? (mode === 'save' ? 'Salva una canción' : 'Elimina una canción');
   return (
-    <h1 className="round-heading" data-mode={mode}>
-      <span>{mode === 'save' ? 'Salva una canción' : 'Elimina una canción'}</span>
+    <h1 className="round-heading" data-mode={mode} aria-live="polite" aria-atomic="true">
+      <span key={label}>{label}</span>
     </h1>
   );
 }

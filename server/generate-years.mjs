@@ -65,7 +65,7 @@ async function build(year,seed){
 const args=process.argv.slice(2).filter(x=>x!=='--refresh');
 for(const line of seeds){
   const [y,url]=line.split(',');
-  if(+y<+(args[0]??1960)||+y>+(args[1]??2025)) continue;
+  if(+y<+(args[0]??1960)||+y>+(args[1]??2026)) continue;
   const existing=new URL(y+'.json',dir);
   if(existsSync(existing)&&!process.argv.includes('--refresh') && JSON.parse(readFileSync(existing,'utf8')).length>=100)continue;
   await build(+y,url.split('/').at(-1));

@@ -139,13 +139,14 @@ export function playSequence(
   songs: Song[],
   voteDeadline: () => number | null,
   notify: (index: number, state: Playback, remainingMs: number) => void,
+  resumeAt?: {index:number;position:number},
 ) {
   // En escritorio una pestaña oculta sigue reproduciendo. iPadOS puede identificarse como Mac.
   const mobile = isIOS() || /Android|Mobile/i.test(navigator.userAgent)
     || (navigator.maxTouchPoints > 0 && window.matchMedia('(pointer: coarse) and (hover: none)').matches);
   const suspended = () => mobile && document.hidden;
-  let index = 0;
-  let position = 0;
+  let index = resumeAt?.index ?? 0;
+  let position = resumeAt?.position ?? 0;
   let state: Playback = 'loading';
   let disposed = false;
   let cancel: ReturnType<typeof playClip> | undefined;

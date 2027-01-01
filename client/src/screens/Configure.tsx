@@ -54,26 +54,40 @@ function Picture({name,kind,src,group=[]}:{name:string;kind:Kind;src?:string;gro
  </span>
 }
 
-interface Props {step:number;setStep:(s:number)=>void;mode:GameMode;setMode:(m:GameMode)=>void;start:(c:GameConfig)=>void}
-export default function Configure({step,setStep,mode,setMode,start}:Props){
- const [type,setType]=useState<MusicSelectionType>('artist');
- const [duel,setDuel]=useState<Kind>('artist');
- const [songs,setSongs]=useState(3),[requested,setRounds]=useState(10);
- const [years,setYears]=useState<[number,number]>([2011,2025]),[decades,setDecades]=useState<[number,number]>([1990,2020]);
- const [singles,setSingles]=useState({genre:'rock',artist:'Olivia Rodrigo'});
- const [pairs,setPairs]=useState<Record<Kind,Pair>>({artist:['Olivia Rodrigo','Billie Eilish'],genre:['rock','pop'],year:['2000','2020'],decade:['1990s','2000s']});
+export interface SetupDraft {
+ step:number; mode:GameMode; type:MusicSelectionType; duel:Kind;
+ songs:number; requested:number; years:[number,number]; decades:[number,number];
+ singles:{genre:string;artist:string}; pairs:Record<Kind,Pair>;
+}
+interface Props {draft?:SetupDraft;saveDraft:(draft:SetupDraft)=>void;step:number;setStep:(s:number)=>void;mode:GameMode;setMode:(m:GameMode)=>void;start:(c:GameConfig)=>void}
+export default function Configure({step,setStep,mode,setMode,start,draft,saveDraft}:Props){
+ const [type,setType]=useState<MusicSelectionType>(draft?.type ?? 'artist');
+ const [duel,setDuel]=useState<Kind>(draft?.duel ?? 'artist');
+ const [songs,setSongs]=useState(draft?.songs ?? 3),[requested,setRounds]=useState(draft?.requested ?? 10);
+ const [years,setYears]=useState<[number,number]>(draft?.years ?? [2012,2026]),[decades,setDecades]=useState<[number,number]>(draft?.decades ?? [1990,2020]);
+ const [singles,setSingles]=useState(draft?.singles ?? {genre:'rock',artist:'Olivia Rodrigo'});
+ const [pairs,setPairs]=useState<Record<Kind,Pair>>(draft?.pairs ?? {artist:['Olivia Rodrigo','Billie Eilish'],genre:['rock','pop'],year:['2000','2020'],decade:['1990s','2000s']});
+ useEffect(()=>{
+   saveDraft({step,mode,type,duel,songs,requested,years,decades,singles,pairs});
+ },[saveDraft,step,mode,type,duel,songs,requested,years,decades,singles,pairs]);
  const [slot,setSlot]=useState<number|null>(null),[query,setQuery]=useState('');
  const [artists,setArtists]=useState<Artist[]>([]),[genres,setGenres]=useState<string[]>([]);
  const [bands,setBands]=useState<Record<string,string[]>>({});
  const dialog=useRef<HTMLDialogElement>(null);
  const vs=type==='versus',kind=vs?duel:type,period=type==='year'||type==='decade';
  const count=vs?2:songs,cap=count>=5?10:count>=3?15:20;
- const byYear=kind==='year',unit=byYear?1:10,last=byYear?2025:2020;
+ const byYear=kind==='year',unit=byYear?1:10,last=byYear?2026:2020;
  const [first,end]=byYear?years:decades;
  const rounds=period?(end-first)/unit+1:Math.min(requested,cap);
  const fmt=(n:number)=>String(n)+(byYear?'':'s');
  const values=vs?pairs[duel]:period?[]:[singles[type]];
- const help={artist:'Mezcla los éxitos de un artista con canciones de sus álbumes.',genre:'Éxitos de distintos artistas del género que elijas.',year:'Una ronda por año, del primero al último que elijas.',decade:'Una ronda por década, de la más antigua a la más reciente.',versus:'Una canción de cada lado por ronda. Gana quien reciba '+(mode==='save'?'más votos para salvar.':'menos votos para eliminar.')};
+ const help={
+   artist:'Juega con canciones de tu artista favorito.',
+   genre:'Elige un género y descubre canciones de distintos artistas.',
+   year:'Elige un periodo y juega una ronda por cada año.',
+   decade:'Elige un periodo y juega una ronda por cada década.',
+   versus:'Elige dos rivales y enfréntalos canción por canción.'
+ };
  const [matches,searching]=useCatalogSearch<Artist>('artists',query,slot!==null&&kind==='artist',20,280);
  const photos=useRef(new Map<string,string>());
  useEffect(()=>{
@@ -126,7 +140,7 @@ export default function Configure({step,setStep,mode,setMode,start}:Props){
     {step===0&&<><div className="rules">{(['save','eliminate'] as const).map((m,i)=>{
      const name=i?'Kill':'Save';
      return <button key={m} aria-pressed={mode===m} className={'rule r'+i+(mode===m?' on':'')} onClick={()=>setMode(m)}><img src={'/iconos/'+name+'-it.svg'} alt=""/>{name}</button>
-    })}</div><p>En cada ronda, elige una canción para {mode==='save'?'salvar':'eliminar'}.</p></>}
+    })}</div><p>{mode==='save'?'¿Podrás elegir qué canción salvar?':'¿Podrás elegir qué canción eliminar?'}</p></>}
     {step===1&&<div className="modes">{modes.map(m=>{const Icon=icons[m];return <button key={m} className={m===type?'on':''} aria-pressed={m===type} onClick={()=>setType(m)}><Icon/>{labels[m]}</button>})}</div>}
     {step===2&&<>{vs&&<div className="types">{kinds.map(k=><button key={k} className={k===duel?'on':''} aria-pressed={k===duel} onClick={()=>setDuel(k)}>{labels[k]}s</button>)}</div>}{selection}</>}
     {(step===1||step===2)&&<p className="info" aria-live="polite">{help[type]}</p>}
