@@ -3,7 +3,7 @@ import {rememberSelection,recentSelections} from './recentSelections';
 import './catalogNotice.css';
 import { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react';
 import ServerWait from './screens/ServerWait';
-import { socket } from './socket';
+import { SERVER_URL, socket } from './socket';
 import type { Room, GameConfig, Round, Vote } from './types';
 const AudioReactiveBackground = lazy(() => import('./background/AudioReactiveBackground'));
 import Header, { RoundHeading } from './components/Header';
@@ -96,6 +96,45 @@ function App() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [isConnected, setIsConnected] = useState(socket.connected);
+  // Solo el primer acceso directo puede estar esperando el arranque de Render.
+  const [startup, setStartup] = useState<'checking' | 'waiting' | 'done'>(() =>
+    !socket.connected && !initialLobby && navigator.onLine &&
+    !new URLSearchParams(window.location.search).has('room') &&
+    new URL(SERVER_URL, window.location.href).hostname.endsWith('.onrender.com')
+      ? 'checking' : 'done'
+  );
+  const starting = startup !== 'done';
+  const directEntry = currentScreen === 'home' || (currentScreen === 'enter-name' && !pendingRoomId);
+  useEffect(() => {
+    if (!starting) return;
+    if (!directEntry || socket.connected || !navigator.onLine || document.hidden) {
+      setStartup('done');
+      return;
+    }
+
+    // Si HTTP responde, una demora del socket por sí sola no indica arranque.
+    const controller = new AbortController();
+    const finish = () => {
+      if (!controller.signal.aborted) setStartup('done');
+    };
+    const timer = window.setTimeout(() => {
+      setStartup(prev => prev === 'checking' ? 'waiting' : prev);
+    }, 2000);
+    window.addEventListener('offline', finish);
+    window.addEventListener('pagehide', finish);
+    document.addEventListener('visibilitychange', finish);
+    fetch(new URL('/health', SERVER_URL), {
+      cache: 'no-store', signal: controller.signal, headers: { Accept: 'application/json' },
+    }).then(finish, finish);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+      window.removeEventListener('offline', finish);
+      window.removeEventListener('pagehide', finish);
+      document.removeEventListener('visibilitychange', finish);
+    };
+  }, [starting, directEntry]);
+
   const [myId, setMyId] = useState(socket.id);
   const membership = useRef<{ roomId:string; playerId:string; playerName:string; playerAvatar:number } | null>(null);
   const rememberPlayer = (state: Room) => {
@@ -264,6 +303,7 @@ function App() {
    */
   useEffect(() => {
     const onConnect = () => {
+      setStartup('done');
       setIsConnected(true);
       const previous = membership.current;
       if (previous && socket.id !== previous.playerId) {
@@ -599,7 +639,7 @@ function App() {
           isReconnect={isReconnecting}
           onSubmit={(name, avatar) => {
             if (!socket.connected) {
-              setIsConnected(false);
+              setErrorMessage("Aún no hay conexión con el servidor. Inténtalo de nuevo en unos segundos.");
               socket.connect();
               return;
             }
@@ -689,7 +729,7 @@ function App() {
 
   const headerBack = getHeaderBack();
   const loading=currentScreen==='loading'||finishing;
-  const tinted=isConnected && (loading||currentScreen==='gameplay'||currentScreen==='vote-results');
+  const tinted=loading||currentScreen==='gameplay'||currentScreen==='vote-results';
   useEffect(()=>{
     if(!tinted||!gameConfig.mode)return;
     setVisualMode(gameConfig.mode);
@@ -700,7 +740,7 @@ function App() {
     <>
       <Suspense fallback={null}><AudioReactiveBackground /></Suspense>
       <audio ref={audioRef} hidden preload="auto" />
-      {!isConnected && <ServerWait />}
+      {directEntry && startup === "waiting" && !isConnected && <ServerWait />}
       <Header onBack={headerBack} showBackButton={!!headerBack}>
         {currentScreen==='game-mode-select' && (setupStep===0
           ? <h1 className="round-heading"><span className="brand-rule"><img src="/Logo/Logo Save or Kill.svg" alt="Save or Kill" /></span></h1>
