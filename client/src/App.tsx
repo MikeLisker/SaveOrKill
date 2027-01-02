@@ -35,6 +35,7 @@ type Screen =
   | 'waiting-for-round';
 
 interface RoundClock {
+  previewId?: number;
   roundNumber: number;
   previewElapsed: number | null;
   votingElapsed: number | null;
@@ -58,7 +59,7 @@ function participant(room:Room, id?:string) {
 
 function App() {
   const audioRef = useRef<HTMLAudioElement>(null);
-  const [clock, setClock] = useState<{preview: number | null; voting: number | null}>({preview:null, voting:null});
+  const [clock, setClock] = useState<{previewId?:number; preview: number | null; voting: number | null}>({preview:null, voting:null});
   const screenRef = useRef<Screen>('home');
   const [currentScreen, setCurrentScreen] = useState<Screen>('home');
   screenRef.current = currentScreen;
@@ -463,6 +464,7 @@ function App() {
     const updateClock = (value?: RoundClock) => {
       const now = Date.now();
       setClock({
+        previewId: value?.previewId,
         preview: value?.previewElapsed == null ? null : now - value.previewElapsed,
         voting: value?.votingElapsed == null ? null : now - value.votingElapsed,
       });
@@ -799,7 +801,7 @@ function App() {
       case 'gameplay':
         if (room?.displayPaused) return null;
         return <GamePlay key={currentRound!.roundNumber}
-          audioRef={audioRef} clock={clock} onTitleChange={setPlayTitle}
+          multiplayer={room!.players.length > 1} audioRef={audioRef} clock={clock} onTitleChange={setPlayTitle}
           display={display} silent={silent} displayClip={room?.displayClip}
           interrupted={display && recovering}
           round={currentRound!}

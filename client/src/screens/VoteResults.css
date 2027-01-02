@@ -397,3 +397,59 @@
   .round-report .rr-board[data-count="3"] .rr-card .rr-people img {width:16px}
   .round-report .rr-board[data-count="3"] .rr-card .rr-art {width:15dvh}
 }
+
+/* En vertical, dos o tres resultados permiten una fila completa para los votantes. */
+@media (orientation:portrait) and (min-height:660px) and (max-width:600px) {
+  .round-report .rr-board:is([data-count="2"],[data-count="3"]) {
+    --art:min(27vw,15dvh);
+    --avatar:min(8.5vw,4.7dvh);
+    gap:1.8dvh;
+  }
+  .round-report .rr-board[data-count="3"] {
+    --art:min(22vw,11dvh);
+    --avatar:min(7.4vw,3.8dvh);
+    gap:1.3dvh;
+  }
+  .round-report .rr-board:is([data-count="2"],[data-count="3"]) .rr-card {
+    display:grid;
+    grid-template-columns:var(--art) minmax(0,1fr) auto;
+    grid-template-rows:1fr auto 1fr auto;
+    padding:1.4dvh 3vw;
+    gap:0 2.5vw;
+    font-size:clamp(13px,3.5vw,18px);
+    color:#d4cad7;
+  }
+  .rr-board:is([data-count="2"],[data-count="3"]) .rr-card .rr-art {width:100%;grid-area:1/1/4/2}
+  .rr-board:is([data-count="2"],[data-count="3"]) .rr-info {display:contents}
+  .rr-board:is([data-count="2"],[data-count="3"]) .rr-card .rr-name {
+    grid-area:1/2;align-self:end;font-size:clamp(16px,4.25vw,23px);min-width:0
+  }
+  .rr-board:is([data-count="2"],[data-count="3"]) .rr-info > .track-text {grid-area:2/2;min-width:0}
+  .rr-board:is([data-count="2"],[data-count="3"]) .rr-card .rr-info strong {
+    grid-area:3/2;align-self:start;font-size:clamp(17px,4.8vw,26px);margin-top:.18em
+  }
+  .rr-board:is([data-count="2"],[data-count="3"]) .rr-card .rr-count {
+    grid-area:1/3/4/4;color:white;font-size:clamp(11px,2.9vw,15px)
+  }
+  .rr-board:is([data-count="2"],[data-count="3"]) .rr-card .rr-count b {font-size:clamp(32px,9vw,52px)}
+  .rr-board:is([data-count="2"],[data-count="3"]) .rr-card .rr-people {
+    grid-area:4/1/5/-1;gap:.6dvh 3vw;margin-top:1.2dvh;font-size:clamp(13px,3.5vw,18px)
+  }
+  .rr-board:is([data-count="2"],[data-count="3"]) .rr-card .rr-people img {width:var(--avatar)}
+  .rr-board:is([data-count="2"],[data-count="3"]) .rr-card .rr-track {grid-column:1/-1;margin-top:1dvh;height:4px}
+  .round-report .rr-board[data-count="3"] .rr-card {padding-block:1dvh}
+}
+@media (orientation:portrait) and (min-height:850px) and (max-width:600px) {
+  .round-report .rr-board[data-count="4"] .rr-card {padding:1.2dvh 2.5vw}
+  .rr-board[data-count="4"] .rr-card .rr-art {width:min(21vw,10.5dvh)}
+  .rr-board[data-count="4"] .rr-card .rr-people img {width:3.3dvh}
+}
+@media (orientation:portrait) and (min-height:660px) and (max-height:850px) and (max-width:600px) {
+  .round-report:has(.rr-actions) .rr-board[data-count="3"] {
+    --art:min(20vw,9.4dvh);
+    gap:.9dvh;
+  }
+  .round-report:has(.rr-actions) .rr-board[data-count="3"] .rr-card {padding-block:.8dvh}
+  .round-report:has(.rr-actions) .rr-board[data-count="3"] .rr-people {margin-top:.7dvh}
+  .round-report:has(.rr-actions) .rr-board[data-count="3"] .rr-track {margin-top:.6dvh}
+}

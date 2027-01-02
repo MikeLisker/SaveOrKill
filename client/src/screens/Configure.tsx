@@ -4,6 +4,7 @@ import type {GameConfig,GameMode,MusicSelectionType} from '../types';
 import {socket} from '../socket';
 import {useCatalogSearch,type Artist} from '../useCatalogSearch';
 import genrePictures from './genrePictures.json';
+import GameDialog from '../components/GameDialog';
 import './Configure.css';
 
 const gallery:Record<string,Artist[]>=genrePictures;
@@ -59,6 +60,7 @@ export interface SetupDraft {
  songs:number; requested:number; years:[number,number]; decades:[number,number];
  singles:{genre:string;artist:string}; pairs:Record<Kind,Pair>;
 }
+const defaultArtistPair:Pair=['Olivia Rodrigo','Billie Eilish'];
 interface Props {draft?:SetupDraft;saveDraft:(draft:SetupDraft)=>void;step:number;setStep:(s:number)=>void;mode:GameMode;setMode:(m:GameMode)=>void;start:(c:GameConfig)=>void}
 export default function Configure({step,setStep,mode,setMode,start,draft,saveDraft}:Props){
  const [type,setType]=useState<MusicSelectionType>(draft?.type ?? 'artist');
@@ -66,7 +68,7 @@ export default function Configure({step,setStep,mode,setMode,start,draft,saveDra
  const [songs,setSongs]=useState(draft?.songs ?? 3),[requested,setRounds]=useState(draft?.requested ?? 10);
  const [years,setYears]=useState<[number,number]>(draft?.years ?? [2012,2026]),[decades,setDecades]=useState<[number,number]>(draft?.decades ?? [1990,2020]);
  const [singles,setSingles]=useState(draft?.singles ?? {genre:'rock',artist:'Olivia Rodrigo'});
- const [pairs,setPairs]=useState<Record<Kind,Pair>>(draft?.pairs ?? {artist:['Olivia Rodrigo','Billie Eilish'],genre:['rock','pop'],year:['2000','2020'],decade:['1990s','2000s']});
+ const [pairs,setPairs]=useState<Record<Kind,Pair>>(draft?.pairs ?? {artist:defaultArtistPair,genre:['rock','pop'],year:['2000','2020'],decade:['1990s','2000s']});
  useEffect(()=>{
    saveDraft({step,mode,type,duel,songs,requested,years,decades,singles,pairs});
  },[saveDraft,step,mode,type,duel,songs,requested,years,decades,singles,pairs]);
@@ -110,7 +112,23 @@ export default function Configure({step,setStep,mode,setMode,start,draft,saveDra
    }else setSingles({...singles,[kind]:item.name});
    dialog.current?.close();
  }
+ const [showEasterEgg,setShowEasterEgg]=useState(false);
+ function forbiddenDuel(){
+   if(!vs||duel!=='artist')return false;
+   const rivals=values.map(name=>clean(name).replace(/\s+/g,' '));
+   return rivals.includes('olivia rodrigo')&&rivals.includes('michael jackson');
+ }
+ function goToStep(next:number){
+   if(next===3&&forbiddenDuel())setShowEasterEgg(true);
+   else setStep(next);
+ }
+ function anotherVersus(){
+   setShowEasterEgg(false);
+   setPairs({...pairs,artist:defaultArtistPair});
+   setStep(2);
+ }
  function submit(){
+   if(forbiddenDuel()){setShowEasterEgg(true);return}
    const config:GameConfig={mode,selectionType:type,songsPerRound:count};
    if(!period)config.totalRounds=rounds;
    if(type==='year')config.yearRange={start:first,end};
@@ -133,8 +151,8 @@ export default function Configure({step,setStep,mode,setMode,start,draft,saveDra
      <b>{name}</b>
     </button>
    </div>)}</div>;
- return <section className={'configurator v2'+(vs?' versus':'')} data-step={step}>
-   <div className="steps">{['Regla','Modo','Música','Rondas'].map((s,i)=><button key={s} aria-current={i===step?'step':undefined} className={i===step?'on':''} onClick={()=>setStep(i)}>{s}</button>)}</div>
+ return <><section className={'configurator v2'+(vs?' versus':'')} data-step={step}>
+   <div className="steps">{['Regla','Modo','Música','Rondas'].map((s,i)=><button key={s} aria-current={i===step?'step':undefined} className={i===step?'on':''} onClick={()=>goToStep(i)}>{s}</button>)}</div>
    <h1>{['Elige la regla','¿Cómo quieres jugar?',vs?'Elige a tus rivales':period?'Elige el periodo':'Elige '+(type==='artist'?'un artista':'un género'),'Ajusta tu partida'][step]}</h1>
    <article className="wizard">
     {step===0&&<><div className="rules">{(['save','eliminate'] as const).map((m,i)=>{
@@ -144,7 +162,7 @@ export default function Configure({step,setStep,mode,setMode,start,draft,saveDra
     {step===1&&<div className="modes">{modes.map(m=>{const Icon=icons[m];return <button key={m} className={m===type?'on':''} aria-pressed={m===type} onClick={()=>setType(m)}><Icon/>{labels[m]}</button>})}</div>}
     {step===2&&<>{vs&&<div className="types">{kinds.map(k=><button key={k} className={k===duel?'on':''} aria-pressed={k===duel} onClick={()=>setDuel(k)}>{labels[k]}s</button>)}</div>}{selection}</>}
     {(step===1||step===2)&&<p className="info" aria-live="polite">{help[type]}</p>}
-    {step<3?<button className="primary" onClick={()=>setStep(step+1)}>Continuar <ArrowRight/></button>:<>
+    {step<3?<button className="primary" onClick={()=>goToStep(step+1)}>Continuar <ArrowRight/></button>:<>
      <div className="finalChoice">{selection}</div>
      <div className="settings">
       <div className="amounts">
@@ -168,4 +186,10 @@ export default function Configure({step,setStep,mode,setMode,start,draft,saveDra
      </button>):<p>Sin resultados. Prueba con otro nombre.</p>}</div>
    </dialog>
  </section>
+ {showEasterEgg&&<GameDialog kind="danger" title="ERROR CRÍTICO" onClose={anotherVersus}>
+   <p>Este versus NUNCA se podrá hacer.</p>
+   <em style={{color:'var(--accent)'}}>Att: Desarrolladores</em>
+   <button type="button" onClick={anotherVersus}>Otro Versus</button>
+ </GameDialog>}
+ </>
 }

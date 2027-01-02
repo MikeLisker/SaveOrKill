@@ -28,7 +28,8 @@ function VoteClock({seconds, mode}: {seconds:number; mode:GameMode}) {
 interface GamePlayProps {
   onTitleChange: (title: string) => void;
   audioRef: React.RefObject<HTMLAudioElement>;
-  clock: { preview: number | null; voting: number | null };
+  multiplayer: boolean;
+  clock: { previewId?:number; preview: number | null; voting: number | null };
   round: Round;
   totalRounds: number;
   period?: string;
@@ -47,7 +48,7 @@ interface GamePlayProps {
 const voteTint=({1:0.14,2:0.24,3:0.35} as Record<string,number>)[new URLSearchParams(location.search).get('tono')??'3']??0.35;
 
 
-export default function GamePlay({ onTitleChange, round, totalRounds, period, roomId, isHost, display, silent, interrupted, displayClip, gameMode, selectionType, votes, onTimerEnd, clock, audioRef }: GamePlayProps) {
+export default function GamePlay({ multiplayer, onTitleChange, round, totalRounds, period, roomId, isHost, display, silent, interrupted, displayClip, gameMode, selectionType, votes, onTimerEnd, clock, audioRef }: GamePlayProps) {
   const [selectedSong, setSelectedSong] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
   const [status, setStatus] = useState<Playback>('loading');
@@ -65,6 +66,33 @@ export default function GamePlay({ onTitleChange, round, totalRounds, period, ro
     (display || isHost) && clock.voting!==null ? round.songs.length : clip.index;
   const previewsPlayed = currentPreviewIndex >= round.songs.length;
   const votingStarted = clock.voting !== null && previewsPlayed;
+  const [readyFor, setReadyFor] = useState<number>();
+  const previewId = clock.previewId;
+  const waitingForPlayers = multiplayer && !display && previewId != null && readyFor !== previewId;
+
+  useEffect(() => {
+    if (!previewsPlayed || votingStarted || silent || display || !multiplayer || previewId == null) return;
+    let disposed = false;
+    let retry: number | undefined;
+    // Los invitados confirman una vez. Solo el host consulta mientras haya rezagados.
+    const confirm = () => {
+      if (!socket.connected) return;
+      socket.timeout(2000).emit('previews-done', {roomId, previewId}, (error: Error | null, ready: boolean) => {
+        if (disposed) return;
+        if (error || (isHost && !ready)) {
+          retry = window.setTimeout(confirm, 500);
+        } else if (isHost) setReadyFor(previewId);
+      });
+    };
+    socket.on('connect', confirm);
+    confirm();
+    return () => {
+      disposed = true;
+      window.clearTimeout(retry);
+      socket.off('connect', confirm);
+    };
+  }, [previewsPlayed, votingStarted, silent, display, multiplayer, previewId, roomId, isHost]);
+
   const title = !previewsPlayed ? 'Escucha las canciones'
     : !votingStarted ? 'Repite canciones'
     : display ? 'Votos en directo'
@@ -159,7 +187,7 @@ export default function GamePlay({ onTitleChange, round, totalRounds, period, ro
   const handleStartVoting = () => {
     stop();
     setPlayingPreviewId(null);
-    socket.emit('start-voting', { roomId });
+    socket.emit('start-voting', { roomId, previewId });
   };
 
 
@@ -367,7 +395,9 @@ export default function GamePlay({ onTitleChange, round, totalRounds, period, ro
               al alcance del pulgar y después de haberlas visto todas. */}
           {!votingStarted && previewsPlayed && (
             <div className="vote-action" style={{ textAlign: 'center', width: '100%' }}>
-              {isHost ? (
+              {isHost && waitingForPlayers ? (
+                <HostWait message="Aún hay jugadores escuchando…" />
+              ) : isHost ? (
                 <button
                   type="button"
                   className="btn btn--white btn--lg start-vote round-action"

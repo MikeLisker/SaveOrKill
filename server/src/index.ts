@@ -1,3 +1,4 @@
+import {canVote, previewsDone} from './previewGate.js';
 import {reactionGate} from './reactions.js';
 // Carga server/.env antes que nada: sin esto, SPOTIFY_CLIENT_ID/SECRET
 // nunca llegaban a process.env aunque el archivo existiera.
@@ -227,6 +228,7 @@ function roundClock(round: Round) {
   const voting = votingStart.get(round);
   return {
     roundNumber: round.roundNumber,
+    previewId: preview,
     previewElapsed: preview === undefined ? null : now - preview,
     votingElapsed: voting === undefined ? null : now - voting,
   };
@@ -510,7 +512,8 @@ io.on('connection', (socket) => {
   });
 
   socket.on('start-timer', ({ roomId }) => {
-    if (!hosted(roomId)) return;
+    const room = hosted(roomId);
+    if (!room || !canVote(room)) return;
     gameManager.startTimer(roomId);
     io.to(roomId).emit('timer-started');
   });
@@ -554,9 +557,20 @@ io.on('connection', (socket) => {
     io.to(roomId).emit('previews-started', roundClock(round));
   });
 
-  socket.on('start-voting', ({ roomId }) => {
-    const round = hosted(roomId)?.currentRound;
-    if (!round || roundTimers.has(roomId) || finished.has(round)) return;
+  socket.on('previews-done', ({roomId, previewId} = {}, ack) => {
+    const room = gameManager.getRoom(roomId);
+    const round = room?.currentRound;
+    if (!room || !round || typeof ack !== 'function' || typeof previewId !== 'number' ||
+        previewStart.get(round) !== previewId || votingStart.has(round) || finished.has(round)) return;
+    if (!previewsDone(room,socket.id)) return;
+    ack(canVote(room));
+  });
+
+  socket.on('start-voting', ({ roomId, previewId }) => {
+    const room = hosted(roomId);
+    const round = room?.currentRound;
+    if (!room || !round || !previewStart.has(round) || previewStart.get(round) !== previewId ||
+        !canVote(room) || roundTimers.has(roomId) || finished.has(round)) return;
     console.log(`[start-voting] Host starting voting in room ${roomId}`);
     gameManager.startTimer(roomId);
     votingStart.set(round, Date.now());

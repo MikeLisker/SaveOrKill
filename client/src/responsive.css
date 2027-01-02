@@ -1452,3 +1452,27 @@ body { padding-top: calc(var(--header-h) + var(--header-offset) + env(safe-area-
   font: 600 clamp(12px,1.65vmin,26px)/1.22 var(--font-body);
   text-wrap: balance;
 }
+
+/* Dos canciones en repetición o voto, solo en teléfonos táctiles en vertical. */
+@media (orientation:portrait) and (max-width:600px) and (pointer:coarse) and (hover:none) {
+  .container[data-screen=gameplay] > .songs-wrap:has(> .songs-grid-count-2) {
+    padding-inline:0;
+    margin-block:clamp(10px,3dvh,30px);
+  }
+  .container[data-screen=gameplay] .songs-grid-count-2 .song-art {
+    width:100%;
+    max-width:100% !important; /* También en Versus, que limita la portada en línea. */
+    margin-bottom:clamp(6px,1.2dvh,12px);
+  }
+  .container[data-screen=gameplay] .songs-grid-count-2 .song-card h3 {
+    font-size:clamp(15px,4.2vw,22px);
+  }
+  .container[data-screen=gameplay] .songs-grid-count-2 .song-card p {
+    font-size:clamp(13px,3.65vw,19px);
+  }
+  .container[data-screen=gameplay]:has(> .songs-wrap > .songs-grid-count-2) .start-vote {
+    margin-top:1.8dvh;
+    width:min(60vw,280px);
+    min-height:clamp(44px,6.6dvh,56px);
+  }
+}
