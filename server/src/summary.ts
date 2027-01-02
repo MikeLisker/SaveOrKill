@@ -121,8 +121,8 @@ export function podium(list: Voter[], room: Room) {
   const avg = (v:Voter) => Math.round(v.elapsed/v.rounds);
   const min = Math.min(...list.map(avg)), max = Math.max(...list.map(avg));
   if (min !== max) {
-    add('El velocista', seconds(min) + ' de media', list.filter(v=>avg(v)===min));
-    add('El indeciso', seconds(max) + ' de media', list.filter(v=>avg(v)===max));
+    add('El velocista', seconds(min) + ' de media', [list.find(v=>avg(v)===min)!]);
+    add('El indeciso', seconds(max) + ' de media', [list.find(v=>avg(v)===max)!]);
   }
   const scores = list.map(v => {
     let matches=0, rounds=0;
@@ -139,16 +139,11 @@ export function podium(list: Voter[], room: Room) {
   const high=Math.max(...scores.map(s=>s.ratio)), low=Math.min(...scores.map(s=>s.ratio));
   if (high > low) {
     for (const ratio of [high,low]) add(ratio===high?'La voz del pueblo':'El rebelde',
-      Math.round(ratio*100)+' % con la opción más votada',scores.filter(s=>s.ratio===ratio).map(s=>s.v));
+      Math.round(ratio*100)+' % con la opción más votada',[scores.find(s=>s.ratio===ratio)!.v]);
   }
   if (pair?.same) {
-    const tied=pairs.filter(p=>p.same===pair.same && p.shared===pair.shared);
-    const duos = tied.map(p=>p.one.name + ' y ' + p.two.name);
-    add('Almas gemelas', pair.same+' de '+pair.shared+' votos en común',
-      [...new Set(tied.flatMap(p=>[p.one,p.two]))]);
-    if (tied.length > 1 && tied.length < pairs.length) {
-      awards[awards.length-1].detail += ' · ' + duos.join(' / ');
-    }
+    // Elegir una sola pareja real. El orden estable resuelve empates exactos.
+    add('Almas gemelas', pair.same+' de '+pair.shared+' votos en común', [pair.one,pair.two]);
   }
   return {awards};
 }

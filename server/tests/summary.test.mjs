@@ -475,3 +475,26 @@ test('solo con metadatos del catálogo hay variedad en tres victorias seguidas',
   assert.ok(seen.every(Boolean));
   assert.ok(seen.some(f=>!f.includes('lanzó')));
 });
+
+test('Almas gemelas conserva una pareja real y estable cuando hay empates',()=>{
+  for(let n=3;n<=8;n++){
+    const room=session(n);
+    vote(room,Array(n).fill('a'));
+    const award=()=>gameStats(room).awards.find(x=>x.title==='Almas gemelas');
+    assert.equal(award().people.length,2);
+    assert.deepEqual(award().people.map(p=>p.name),['P0','P1']);
+    assert.equal(award().detail,'1 de 1 votos en común');
+  }
+  const room=session(4);
+  vote(room,['a','b','a','b']);
+  const pair=gameStats(room).awards.find(x=>x.title==='Almas gemelas');
+  assert.deepEqual(pair.people.map(p=>p.name),['P0','P2']);
+});
+
+test('Un único ganador por premio individual aunque empaten en velocidad o mayoría',async()=>{
+  const {podium}=await import('../dist/summary.js');
+  const round={votes:['a','a','a','b','b'].map(songId=>({songId}))};
+  const players=round.votes.map(({songId},i)=>({id:String(i),name:'P'+i,avatar:i+1,elapsed:i<3?1000:2000,rounds:1,picks:new Map([[round,songId]])}));
+  assert.deepEqual(podium(players,{players}).awards.map(a=>a.people.map(p=>p.name)),
+    [['P0'],['P3'],['P0'],['P3'],['P0','P1']]);
+});

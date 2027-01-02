@@ -778,7 +778,6 @@ body { padding-top: calc(var(--header-h) + var(--header-offset) + env(safe-area-
 }
 .room-corner button {border:0;cursor:pointer;padding:0 1em;height:var(--tap);color:inherit;letter-spacing:inherit;text-transform:inherit;font:inherit}
 .room-corner button:hover {background-color:var(--surface-2)}
-.room-corner span {position:absolute;top:calc(100% + 1px);width:100%;text-align:center;color:var(--color-save);font-size:11px;line-height:14px;text-transform:none;letter-spacing:0;white-space:nowrap}
 .room-corner.with-reactions,.reactions {--reaction-bottom:max(18px,env(safe-area-inset-bottom,0px))}
 .room-corner + .container {margin-bottom:calc(var(--tap) + max(18px,env(safe-area-inset-bottom,0px)))}
 .header-bar .round-heading {height:var(--tap);margin:0;line-height:1}
@@ -829,8 +828,54 @@ body { padding-top: calc(var(--header-h) + var(--header-offset) + env(safe-area-
 /* El título aprovecha el espacio entre los dos controles, incluso con otra fuente. */
 .header-bar .round-heading {font-size:clamp(26px,min(8vw,max(34px,5.2vmin)),5rem);letter-spacing:.025em}
 .header-bar .round-heading span {flex:none;transform:translateY(.055em) scaleX(var(--fit,1))}
-.room-corner button.btn {--btn-bg-hover:var(--surface-2);gap:.2em}
-.room-corner[data-mode=eliminate] span {color:var(--color-eliminate)}
+.room-corner button.btn {
+  --copy-color:var(--color-save);
+  --btn-bg-hover:var(--surface-2);
+  position:relative;
+  overflow:hidden;
+  isolation:isolate;
+  min-width:0;
+  white-space:nowrap;
+  transition:transform .2s,box-shadow .2s,background-color .2s;
+}
+.room-corner[data-mode=eliminate] button.btn {--copy-color:var(--color-eliminate)}
+.room-corner button::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  background:var(--copy-color);
+  opacity:.16;
+  transform:scaleX(0);
+  transform-origin:left;
+  transition:transform .32s cubic-bezier(.22,.7,.25,1);
+}
+.room-corner button[data-copied=true] {
+  --btn-bg-hover:var(--surface-1);
+  --btn-glow:transparent;
+}
+.room-corner button[data-copied=true]::before {transform:scaleX(1)}
+.room-corner .room-value {display:flex;align-items:center;gap:.2em;transition:opacity .14s .12s}
+.room-corner [data-copied=true] .room-value {opacity:0;transition-delay:0s}
+.room-corner .room-confirm {
+  position:absolute;
+  inset:0;
+  display:grid;
+  place-items:center;
+  border:1px solid var(--copy-color);
+  border-radius:inherit;
+  color:var(--copy-color);
+  container-type:inline-size;
+  font:inherit;
+  letter-spacing:.015em;
+  opacity:0;
+  transition:opacity .13s;
+}
+.room-corner .room-confirm > span {font-size:min(1em,9.8cqi)}
+.room-corner [data-copied=true] .room-confirm {opacity:1;transition:opacity .17s .14s}
+.room-corner [role=status] {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media (prefers-reduced-motion:reduce) {
+  .room-corner button.btn,.room-corner button::before,.room-corner button span {transition:none!important}
+}
 
 .song-card.voting .my-vote {
   position:absolute;inset:auto 0 0;z-index:1;

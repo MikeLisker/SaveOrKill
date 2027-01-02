@@ -2,13 +2,13 @@
 .rr-board{display:grid;grid-template-columns:minmax(0, .85fr) minmax(0,1.15fr);gap:12px clamp(18px,3vw,44px);align-items:center}
 .rr-board[data-single=true]{grid-template-columns:minmax(0,25rem);justify-content:center}
 .rr-board[data-tie=true]{grid-template-columns:repeat(2,minmax(0,1fr))}
-.rr-card{--ink:var(--color-eliminate);display:flex;align-items:center;gap:12px;text-align:left;min-width:0;padding:12px;border:1px solid #ffffff20;border-radius:18px;background:#ffffff0b}
+.rr-card{--ink:var(--color-eliminate);display:flex;align-items:center;gap:12px;text-align:left;min-width:0;padding:12px;border:1px solid #ffffff20;border-radius:var(--radius-lg);background:#ffffff0b}
 .rr-card[data-saved=true]{--ink:var(--color-save)}
 .rr-card[data-lead=true]{border-color:color-mix(in srgb,var(--ink) 46%,transparent);background:linear-gradient(145deg,color-mix(in srgb,var(--ink) 13%,transparent),#ffffff04);box-shadow:0 12px 30px #0002}
 .rr-board[data-single=false] .rr-card:not(.rr-feature){grid-column:2}
 .rr-board[data-tie=true] .rr-card:nth-child(odd){grid-column:1}
 .rr-art{position:relative;width:clamp(52px,8vh,80px);flex:none}
-.rr-art>img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;box-shadow:0 6px 18px #0004}
+.rr-art>img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:var(--radius-md);box-shadow:0 6px 18px #0004}
 .rr-info{min-width:0;flex:1;color:#d4cad7;font-size:.82rem;line-height:1.25}
 .rr-info strong,.rr-count b{font:400 1.2rem/1 var(--font-title);letter-spacing:.04em;color:var(--ink)}
 .rr-name{font:800 1rem var(--font-bold);color:white;margin:3px 0}
@@ -167,7 +167,7 @@
   #root .container:has(.round-report) {margin-bottom:max(10px,env(safe-area-inset-bottom,0px));padding-block:2px}
   .container .round-report {gap:clamp(4px,2dvh,14px);width:min(100%,74rem)}
   .round-report .round-label {font-size:clamp(16px,6dvh,34px);display:flex;align-items:center;justify-content:center;gap:10px}
-  .round-report .rr-board {display:flex;flex-wrap:wrap;align-items:stretch;justify-content:center;overflow-x:hidden;gap:8px 12px}
+  .round-report .rr-board {display:flex;flex-flow:row wrap;align-items:stretch;justify-content:center;overflow-x:hidden;gap:8px 12px}
   .round-report .rr-board[data-single=true] {width:min(100%,58rem);justify-self:center}
   .round-report .rr-card {width:100%;padding:clamp(5px,2dvh,14px);gap:1.2vw;text-align:left;flex-direction:row}
   .round-report .rr-feature {display:flex}

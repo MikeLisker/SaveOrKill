@@ -30,7 +30,7 @@ const tags:Record<string,RegExp>={
   rock:/\b(rock|metal|grunge|punk)\b/,
   reggaeton:/\b(reggaeton|regueton)\b/,
   vallenato:/\bvallenat\w*\b/,colombiano:traditional,
-  classical:/\b(classical|clasica)\b/,soundtrack:/\b(soundtracks?|banda sonora)\b/,
+  classical:/\b(classical|clasica)\b/,soundtrack:/\b(soundtracks?|bandas? sonoras?|peliculas juegos|films games|films jeux|film scores?|video game scores?|scores de peliculas|scores videojuegos)\b/,
   electronic:/\b(electronic\w*|dance|techno|house)\b/,edm:/\b(dance|electronic\w*)\b/,
   'hip hop':/\b(hip hop|rap)\b/,rap:/\b(hip hop|rap)\b/
 };
@@ -117,6 +117,13 @@ export async function genreMatch(song:Song,track:Song,albumId?:number){
       if(labels.some(l=>urban.test(l)||/\b(pop|rock|dance|reggae|electronic\w*)\b/.test(l)))return false;
       if(specific.length)return specific.some(l=>traditional.test(l));
       return !!(known||belongs('vallenato',track.artist)||belongs('cumbia',track.artist)||traditional.test(clean(track.albumName??'')));
+    }
+
+    // Algunas series musicales figuran como infantiles, no como bandas sonoras.
+    if(g==='soundtrack' && known && labels.some(l=>/^(infantil|kids|children|enfants|children s music)$/.test(l))){
+      const series=clean(track.albumName??'');
+      if(clean(track.artist)==='the backyardigans' && /^the backyardigans\b/.test(series))return true;
+      if(clean(track.artist)==='the wiggles' && /\b(?:wiggle time|yummy yummy|wiggly tv|ready steady wiggle|wiggle and learn|the wiggles show)\b/.test(series))return true;
     }
     if(labels.some(l=>tags[g]?.test(l)||(' '+l+' ').includes(' '+g+' ')))return true;
     // Una categoría genérica necesita otra señal. Nunca ignorar etiquetas incompatibles.

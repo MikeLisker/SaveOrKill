@@ -29,7 +29,7 @@
   min-height: 0;
 }
 .final-layout > * { min-width: 0; max-height: 100%; overflow: auto; scrollbar-width: thin; }
-.final-layout .record-summary { padding: .6em; }
+.final-layout .record-summary { padding: .6em; border-radius:var(--radius-lg); }
 .final-layout .record-summary:only-child {grid-column:1/-1}
 .final-layout .finale-song { grid-template-columns:minmax(0,1fr);margin: .9em auto 0; gap: .12em; font-size: 1em; line-height:1.22; }
 .final-layout .finale-song strong { width:100%; font:800 1.32em/1.2 var(--font-bold); }
@@ -52,7 +52,7 @@
   font-size:inherit;
 }
 .final-layout .time-board > * { flex:none; min-width:0; }
-.final-layout .time-board h2, .final-layout .duel-heading {
+.final-layout .time-board h2 {
   font:400 1.8em/1.1 var(--font-title);
   letter-spacing:.035em;
   text-shadow:0 0 .5em #fff5;
@@ -87,13 +87,8 @@
   min-height:44px;
   height:auto;
 }
-.final-layout .winner-name {font-size:1.7em}
-.final-layout .duel-details {display:block}
-.final-layout .duel-summary {margin-top:.55em}
-.final-layout .duel-score > div {font-size:1em}
-.final-layout .duel-score b {font-size:1.4em}
-.final-layout .duel-heading {font-size:1.2em}
-.final-layout .duel-fastest img {border-radius:10px}
+
+.final-layout .duel-fastest img {border-radius:var(--radius-md)}
 @media (orientation:landscape) and (max-height:600px) {
   body:has(.finale) {--header-h:44px;--header-offset:0px}
   .header-bar:has(~ .container .finale) {padding-block:max(1px,env(safe-area-inset-top)) 1px}
@@ -105,7 +100,7 @@
   .final-layout .finale-fact {grid-column:1/-1;margin:0 auto;max-width:54ch}
   .final-layout .finale-fact strong {display:inline;margin-right:.4em}
   .final-layout .finale-song {margin:0; width:100%}
-  .final-layout .winner-name {font-size:1.2em}
+
   .final-layout .time-board {gap:.3em}
   .final-layout .time-board li {padding:.36em 0}
   .final-layout .time-board h2 {font-size:1.45em}
@@ -126,9 +121,7 @@
   .final-layout .time-board h2 {font-size:1.5em}
   .finale .finale-content {flex-direction:column;gap:.5em}
   .finale .finale-content .btn {width:min(100%,23em)}
-  .final-layout[data-duel=true] .record-summary {display:grid;grid-template-columns:40% minmax(0,1fr);gap:.5em;align-items:center}
-  .final-layout .winner-name {font-size:1.2em}
-  .final-layout .duel-details {display:contents}
+
 }
 @media (orientation:portrait) and (max-height:820px) {
   .final-layout .record-summary {display:grid;grid-template-columns:40% minmax(0,1fr);gap:.45em;align-items:center;}
@@ -136,10 +129,6 @@
   .final-layout .finale-song {margin:0;width:100%}
 }
 
-.final-layout .duel-heading {display:block}
-.final-layout .winner-panel {min-width:0}
-.final-layout .winner-art {max-height:30cqh}
-.final-layout .duel-details .finale-fact {text-align:center}
 .final-layout .record-summary {overflow-x:hidden}
 .final-layout .duel-fastest > div {flex:1;min-width:0}
 .final-layout .time-board .duel-fastest img {flex:none}
@@ -149,10 +138,10 @@
   .final-layout .time-board {padding:7px 10px;gap:3px}
   .final-layout .time-board li {padding:.25em 0}
   .final-layout .time-board .duel-fastest {gap:.6em}
-  .final-layout .winner-art {max-height:26cqh}
+
   .final-layout .record-summary {padding:.3em;gap:.4em}
   .final-layout .finale-fact {font-size:11px}
-  .final-layout .duel-summary {margin-top:0}
+
 }
 @media (orientation:landscape) and (max-height:600px) and (min-width:980px) {
   .final-layout .awards ol {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 1em}
@@ -164,21 +153,15 @@
   .final-layout .time-board {padding:.55em .8em;gap:.2em}
   .final-layout .record-summary {padding:.25em 0}
   .final-layout .time-board li {padding:.3em 0}
-  .final-layout .winner-art {max-height:14cqh}
-  .final-layout .duel-summary {margin-top:0}
+
 }
 
 .final-layout .finale-art {max-width:100%;--disc:min(19vw,36cqh)}
-.final-layout .duel-summary {gap:.25em;min-width:0}
-.final-layout .duel-heading {text-align:center}
-.final-layout .duel-score {gap:1.5em;margin:0}
-.final-layout .duel-score > div {min-width:0;overflow-wrap:anywhere}
+
 .final-layout .time-board ol {min-height:0}
 @media (orientation:portrait) {
   .final-layout .finale-art {--disc:min(31vw,20cqh)}
-  .final-layout[data-duel=true] .record-summary {grid-template-columns:36% minmax(0,1fr)}
-  .final-layout .winner-art {max-height:15cqh}
-  .final-layout .winner-name {display:none}
+
   .final-layout .finale-fact {grid-column:1/-1;margin:.25em auto 0}
   .final-layout .finale-fact strong {display:inline;margin-right:.4em}
   .final-layout .awards li {padding:.3em 0}
@@ -189,23 +172,16 @@
 }
 @media (orientation:landscape) and (max-height:600px) {
   .final-layout .finale-art {--disc:min(8vw,37cqh)}
-  .final-layout .winner-name {display:none}
-  .final-layout .duel-details {display:contents}
-  .final-layout .winner-art {aspect-ratio:1.3}
-  .final-layout .duel-score > div {font-size:.9em}
-  .final-layout .duel-score::before {font-size:.75em}
-  .final-layout .duel-summary {margin:0}
+
 }
 @media (max-height:660px) and (orientation:portrait) {
-  .final-layout .duel-score {font-size:.9em}
-  .final-layout .winner-art {max-height:12cqh}
+
   .final-layout .time-board .duel-fastest img {width:28px;height:28px}
   .final-layout .duel-fastest {font-size:11px}
 }
 
 @media (orientation:portrait), (max-height:600px) {
-  .final-layout .winner-panel {display:contents}
-  .final-layout .winner-art span {font-size:1em}
+
 }
 @media (orientation:portrait) and (max-height:800px) {
   .final-layout .awards li {font-size:.93em;line-height:1.12}
@@ -233,4 +209,101 @@
   .container .finale:has(.awards) {padding-block:1.4cqh}
   .final-layout .finale-song {margin-top:1em}
   .final-layout .finale-fact {margin-top:.8em}
+}
+
+/* Versus: el marcador conserva el orden de los rivales, incluso en Kill. */
+.final-layout[data-duel=true] {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:clamp(12px,2vw,48px);
+  align-content:center;
+  grid-template-rows:minmax(0,auto);
+}
+.final-layout[data-duel=true] > .record-summary,
+.final-layout[data-duel=true] > .time-board {
+  align-self:stretch;
+  display:flex;
+  flex-direction:column;
+  justify-content:safe center;
+  border:1px solid #ffffff25;
+  border-radius:var(--radius-lg);
+  background:linear-gradient(130deg,#ffffff0f,#f637be0b);
+  padding:clamp(10px,2.4cqh,42px);
+}
+.final-layout[data-duel=true] .winner-panel {
+  width:100%;display:grid;gap:.85em;text-align:center;
+}
+.versus-result {display:flex;align-items:center;justify-content:center;gap:1em;min-width:0}
+.versus-cover {width:min(35%,23cqh);aspect-ratio:1;flex:none;overflow:hidden;border-radius:var(--radius-md);display:grid;grid-auto-flow:column;grid-auto-columns:1fr;grid-template-rows:minmax(0,1fr);gap:2px}
+.versus-cover:has(img:nth-child(4)){grid-template-rows:repeat(2,minmax(0,1fr))}
+.versus-cover:not(:has(img:not([hidden]))){display:none}
+.versus-cover img {width:100%;height:100%;min-width:0;min-height:0;object-fit:cover;object-position:50% 35%}
+.versus-title {min-width:0;overflow-wrap:anywhere}
+.versus-title span,.versus-count>span {font:800 .82em/1.3 var(--font-bold);text-transform:uppercase;letter-spacing:.055em;color:#e3d9e7}
+.versus-title h2 {font:400 2.35em/1.08 var(--font-title);text-transform:uppercase;letter-spacing:.025em;color:var(--color-principal);text-shadow:0 0 .5em #fa3bc555;margin:.18em 0 0}
+.winner-panel:has([data-win=true]) .versus-title h2,
+.versus-totals [data-win=true] {color:var(--color-save);text-shadow:0 0 .55em #86ff5938}
+.versus-count {border:1px solid #ffffff20;border-radius:var(--radius-md);background:#ffffff06;padding:.65em 0}
+.versus-totals {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:.45em}
+.versus-totals div {display:grid;align-content:start;gap:.16em;padding:0 .4em;overflow-wrap:anywhere}
+.versus-totals div+div {border-left:1px solid #ffffff30}
+.versus-totals b {font:400 1.8em/1 var(--font-title)}
+.final-layout[data-duel=true] .finale-fact {margin:0 auto;max-width:52ch}
+.final-layout[data-duel=true] .finale-fact strong {display:inline;margin-right:.4em}
+@media (orientation:portrait){
+  .final-layout[data-duel=true] {grid-template-columns:100%;grid-template-rows:auto minmax(0,auto);gap:1.6cqh}
+  .final-layout[data-duel=true] .winner-panel {gap:.6em}
+  .versus-cover {width:min(28%,12cqh)}
+  .versus-title h2 {font-size:2em}
+  .versus-count {padding:.45em 0}
+  .versus-totals div {display:flex;align-items:center;justify-content:center;gap:.5em}
+  .versus-totals span {min-width:0}
+}
+@media (orientation:landscape) and (max-height:600px),(orientation:portrait) and (max-height:760px){
+  .final-layout[data-duel=true] > :is(.record-summary,.time-board){padding:.55em .7em}
+  .final-layout[data-duel=true] .winner-panel {gap:.4em}
+  .versus-title h2 {font-size:1.65em}
+  .versus-count {padding:.3em 0}
+  .versus-totals {margin-top:.18em}
+  .versus-totals div {display:flex;align-items:center;justify-content:center;gap:.4em;font-size:.95em}
+  .versus-totals b {font-size:1.5em}
+  .versus-cover {width:min(22%,16cqh)}
+  .final-layout[data-duel=true] .finale-fact {line-height:1.18}
+}
+
+.versus-title h2 {line-height:1.2}
+.versus-totals b {line-height:1.18}
+.final-layout[data-duel=true] .versus-title h2 {font-size:clamp(22px,2.25em,100px)}
+@media (orientation:portrait) {
+  .final-layout[data-duel=true] {align-content:safe center;grid-template-rows:max-content max-content;overflow-y:auto;scrollbar-width:thin}
+  .final-layout[data-duel=true] > :is(.record-summary,.time-board) {max-height:none;overflow:visible;min-height:0}
+  .final-layout[data-duel=true] .time-board ol {overflow:visible}
+  .versus-totals div {display:grid;justify-items:center;gap:.12em}
+  .versus-cover {width:min(30%,13cqh)}
+}
+@media (orientation:portrait) and (max-height:660px){
+  .versus-cover {width:min(21%,11cqh)}
+  .versus-totals div {display:flex;gap:.55em}
+  .final-layout[data-duel=true] .versus-title h2 {font-size:1.6em}
+}
+@media (orientation:landscape) and (max-height:480px){
+  .final-layout[data-duel=true] .versus-title h2 {font-size:1.6em}
+}
+
+@media (orientation:portrait) {
+  .final-layout[data-duel=true]:has(.awards) .awards li {padding:.22em 0;font-size:.92em}
+  .final-layout[data-duel=true]:has(.awards) .versus-cover {width:min(24%,10cqh)}
+}
+@media (orientation:portrait) and (max-height:620px) {
+  .container .finale:has(.versus-result) {--body:12px;--face:27px}
+  .final-layout[data-duel=true] .time-board li {padding:.16em 0}
+  .final-layout[data-duel=true] .awards li small {line-height:1.1}
+  .final-layout[data-duel=true] .winner-panel {gap:.3em}
+  .final-layout[data-duel=true] .versus-count {padding:.2em 0}
+  .final-layout[data-duel=true] .versus-cover {width:10cqh}
+}
+
+@media (orientation:portrait) and (max-height:620px) {
+  .final-layout[data-duel=true] .awards li :is(b,strong) {display:inline}
+  .final-layout[data-duel=true] .awards li b::after {content:' · '}
+  .final-layout[data-duel=true] .awards li small {display:block}
 }

@@ -76,7 +76,7 @@ function DisplaySummary({stats,rounds}:{stats:GameStats;rounds:number}) {
         <div><small>Resumen de la partida</small><h2>{player.name}</h2></div>
       </header>
       <dl>
-        <div><dt>Rondas con voto</dt><dd>{voter?.rounds ?? 0} de {rounds}</dd></div>
+        <div><dt>Rondas con voto</dt><dd>{voter?.rounds ?? 0}{rounds > 0 && rounds >= (voter?.rounds ?? 0) && ' de ' + rounds}</dd></div>
         <div><dt>Tiempo medio</dt><dd>{seconds(voter?.ms)}</dd></div>
         <div><dt>Voto más rápido</dt><dd>{seconds(stats.fastest?.ms ?? stats.best)}</dd></div>
       </dl>
@@ -127,33 +127,26 @@ export default function GameFinished({ display, stats, highlight, isHost, round,
         <div className="record-summary">
           {duel ? (
             <div className="winner-panel">
-              <h2 className="winner-name">{winner ?? duel.options.join(' · ')}</h2>
-              {!winner ? (
-                <div className="winner-art tie-art">
+              <div className="versus-result">
+                {images.some(Boolean) && <div className="versus-cover" aria-hidden="true">
+                  {images.filter(Boolean).slice(0,!winner ? 2 : images.length>=4 ? 4 : 1).map((src,i)=>
+                    <img key={i} src={src} alt="" onError={e=>{e.currentTarget.hidden=true;}} />)}
+                </div>}
+                <div className="versus-title">
+                  <span>{winner ? labels[duel.type] + (duel.type==='decade'?' ganadora':' ganador') : 'Versus'}</span>
+                  <h2>{winner ?? (total ? 'Empate' : 'Sin votos')}</h2>
+                </div>
+              </div>
+              <div className="versus-count">
+                <span>{mode==='eliminate'?'Votos para eliminar':'Votos para salvar'}</span>
+                <div className="versus-totals">
                   {duel.options.map((option,i)=>
-                    <div key={i}>
-                      {images[i] && <img src={images[i]} alt={option} onError={e=>{e.currentTarget.hidden=true;}} />}
-                      <span>{option}</span>
+                    <div key={option} data-win={option===winner}>
+                      <b>{duel.votes[i]}</b><span>{option}</span>
                     </div>)}
                 </div>
-              ) : (
-              <div className="winner-art" data-many={images.length >= 4}>
-                {images.slice(0,images.length >= 4 ? 4 : 1).map((src,i)=>
-                  <img key={i} src={src} alt="" onError={e=>{e.currentTarget.hidden=true;}} />)}
-                <span>{winner}</span>
               </div>
-              )}
-              <div className="duel-details">
-                <div className="duel-summary">
-                  <h2 className="duel-heading">{winner ? labels[duel.type] + (duel.type === 'decade' ? ' ganadora' : ' ganador') : 'Empate en Versus'}</h2>
-                  <div className="duel-score">{duel.options.map((option,i)=>
-                    <div key={i} data-win={option===winner}><b>{duel.votes[i]}</b>{option}</div>)}</div>
-                  {total > 0 && <div className="duel-meter" aria-hidden="true">
-                    {duel.votes.map((n,i)=><i key={i} data-win={duel.options[i]===winner} style={{flexGrow:n}} />)}
-                  </div>}
-                </div>
-                {fact}
-              </div>
+              {fact}
             </div>
           ) : (
           <div className="finale-art" data-featured={!!featured?.albumArt} aria-hidden="true">
